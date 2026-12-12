@@ -8,6 +8,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "fastmcp>=2.0.0",
     "httpx>=0.29.0",
+    "python-dotenv>=1.0",
     "yt-dlp>=2026.12.6",
 ]
 

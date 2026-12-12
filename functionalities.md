@@ -1,9 +1,9 @@
 ### Tools/functionalities
 
-* lineup information
+* lineup information (done: `get_lineup`)
 * experience from previous editions 
 * latest news from the festival
-* custom itinerary based on personal preferences
+* custom itinerary based on personal preferences (done: `plan_trip`)
 * convince your parents why Beach Please Festival (safety and security)
 * 
 
