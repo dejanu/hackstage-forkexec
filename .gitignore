@@ -21,6 +21,9 @@ venv/
 .coverage
 htmlcov/
 
+# Runtime analytics, appended by the server
+data/events.jsonl
+
 # OS / IDE
 .DS_Store
 .vscode/
