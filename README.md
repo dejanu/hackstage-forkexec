@@ -18,6 +18,13 @@ uv run the-plug-mcp
 # Streamable HTTP
 MCP_TRANSPORT=http MCP_PORT=8885 uv run the-plug-mcp
 
+# For ngrok
+MCP_TRANSPORT=http MCP_PORT=8885 MCP_ALLOWED_HOSTS=registry-irritate-unhook.ngrok-free.dev uv run the-plug-mcp
+
 # Inspector
 npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0.1:8885/mcp
+
+# tunnel: https://dashboard.ngrok.com/get-started/share-localhost
+ngrok config add-authtoken <token>
+ngrok http 8885 --url <ENDPOINT>
 ```

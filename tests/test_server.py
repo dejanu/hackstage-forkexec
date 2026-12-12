@@ -11,10 +11,11 @@ async def test_health_check_tool() -> None:
         assert result.data == {"status": "ok", "server": "the-plug"}
 
 
-async def test_lineup_information_tool() -> None:
+async def test_get_lineup_tool() -> None:
     async with Client(mcp) as client:
-        result = await client.call_tool("lineup_information", {})
-        assert "running" in result.data.lower()
+        result = await client.call_tool("get_lineup", {})
+        assert result.data["festival_id"] == "beach-please-2027"
+        assert result.data["lineup"] == []
 
 
 async def test_plan_festival_trip_prompt() -> None:
