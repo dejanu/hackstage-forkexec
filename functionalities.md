@@ -1,0 +1,21 @@
+### Tools/functionalities
+
+* lineup information
+* experience from previous editions 
+* latest news from the festival
+* custom itinerary based on personal preferences
+* convince your parents why Beach Please Festival (safety and security)
+* 
+
+### Sources
+
+* https://beach-please.ro/
+* https://www.instagram.com/beachplease/?hl=en
+* https://www.reddit.com/r/beachplease_/
+* https://www.valiza.ro/
+
+### Distribution
+
+* MCP
+* Plugins
+
