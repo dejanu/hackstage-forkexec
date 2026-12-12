@@ -1377,6 +1377,7 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "fastmcp" },
     { name = "httpx" },
+    { name = "python-dotenv" },
     { name = "yt-dlp" },
 ]
 
@@ -1392,6 +1393,7 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.15.0" },
     { name = "fastmcp", specifier = ">=2.0.0" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "python-dotenv", specifier = ">=1.0" },
     { name = "yt-dlp", specifier = ">=2026.12.6" },
 ]
 
