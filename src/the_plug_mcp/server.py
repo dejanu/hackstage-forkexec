@@ -5,6 +5,7 @@ Tools:
   video moments from the festival's YouTube channel.
 - plan_trip: the facts a fan needs to plan the trip (official route from their city,
   festival buses, where to stay, typical weather, lineup picks); the AI writes the plan.
+  In ChatGPT and Claude it also shows an interactive trip card (MCP Apps, ui/trip_card.html).
 
 Everything happens at call time and is cached in memory (pages for an hour, weather
 for a day), so only the first call is slow. Make one warm-up call before the demo.
@@ -29,6 +30,7 @@ import httpx
 from bs4 import BeautifulSoup, NavigableString
 from dotenv import load_dotenv
 from fastmcp import Context, FastMCP
+from fastmcp.apps.config import AppConfig
 from yt_dlp import YoutubeDL
 
 mcp = FastMCP("The Plug")
@@ -78,6 +80,11 @@ MOMENTS_PER_ARTIST = 3
 MAX_REQUESTED_ARTISTS = 20
 MAX_ARTIST_QUERY_LEN = 60
 MIN_PARTIAL_MATCH_LEN = 4  # "Lil" or "Ken" alone are too ambiguous to auto-match
+
+# Interactive trip card (MCP Apps). Bump the version in the URI when the HTML changes:
+# hosts cache UI resources by URI.
+TRIP_CARD_URI = "ui://the-plug/trip-card-v1.html"
+TRIP_CARD_FILE = Path(__file__).parent / "ui" / "trip_card.html"
 # Repo root (src/the_plug_mcp/server.py -> parents[2]), so the log lands in the same
 # place whatever directory the server is started from. Override with THE_PLUG_LOG_FILE.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -948,7 +955,27 @@ def get_lineup(
     return data
 
 
-@mcp.tool
+@mcp.resource(
+    TRIP_CARD_URI,
+    name="trip_card",
+    description="Interactive trip plan card for plan_trip results.",
+    app=AppConfig(prefers_border=False),
+)
+def trip_card() -> str:
+    """The card is one self-contained HTML file: no external scripts, styles or fonts."""
+    return TRIP_CARD_FILE.read_text(encoding="utf-8")
+
+
+@mcp.tool(
+    app=AppConfig(resource_uri=TRIP_CARD_URI),
+    meta={
+        # ChatGPT Apps SDK keys, for ChatGPT versions that predate MCP Apps.
+        "openai/outputTemplate": TRIP_CARD_URI,
+        "openai/widgetAccessible": True,
+        "openai/toolInvocation/invoking": "Planning your trip…",
+        "openai/toolInvocation/invoked": "Trip plan ready",
+    },
+)
 def plan_trip(
     from_city: str,
     festival_id: str = "beach-please-2027",
@@ -987,6 +1014,9 @@ def plan_trip(
       lineup yet, and suggest a few lineup artists that fit the fan's taste (you
       may use your own knowledge of their music); point out debuts and returns.
     - Link the official pages you used. Keep artist names unchanged.
+    - In apps that show it, the fan also gets an interactive trip card with this data,
+      where they can change their days and camping/hotel. Keep your answer to the plan
+      itself; don't list every leg and number again.
 
     from_city: the city the fan travels from, exactly as the fan wrote it, in any
     language or script (e.g. "München", "Warszawa", "Cluj").
