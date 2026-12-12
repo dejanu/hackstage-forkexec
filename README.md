@@ -16,6 +16,8 @@ uv run pytest
 uv run the-plug-mcp
 
 # Streamable HTTP
-MCP_TRANSPORT=http MCP_HOST=127.0.0.1 MCP_PORT=8000 uv run the-plug-mcp
+MCP_TRANSPORT=http MCP_PORT=8885 uv run the-plug-mcp
 
+# Inspector
+npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0.1:8885/mcp
 ```

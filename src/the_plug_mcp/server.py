@@ -21,7 +21,7 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "server": "the-plug"}
 
 
-@mcp.resource("lineup://information")
+@mcp.tool
 def lineup_information() -> str:
     """Return lineup information for the festival."""
     return "The Plug MCP server is running."
@@ -44,7 +44,12 @@ def main() -> None:
         port = int(os.getenv("MCP_PORT", "8000"))
         mcp.run(transport="http", host=host, port=port)
     else:
-        mcp.run(transport="stdio")
+         mcp.run(
+        transport="http",
+        host="0.0.0.0",
+        port=8885,
+        path="/mcp",
+        )
 
 
 if __name__ == "__main__":
