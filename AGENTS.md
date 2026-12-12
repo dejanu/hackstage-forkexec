@@ -75,6 +75,8 @@ tests/
   test_server.py     # fastmcp.Client-based async tests, network and yt-dlp mocked
 data/
   events.jsonl       # anonymous analytics log, appended at runtime (git-ignored)
+scripts/
+  report.py          # summarizes the analytics log for festival planning (stdlib only)
 functionalities.md   # product roadmap / planned tools (not implemented)
 pyproject.toml       # deps, entry point, pytest and ruff config
 README.md            # run and inspect instructions
@@ -169,11 +171,13 @@ When `artists` is passed, `artists` holds only the matches and these are added:
 
 ### Analytics (GDPR-safe)
 
-- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, client, hour}`, plus `artists_found` and `artists_not_announced` when `artists` was passed.
-- `artists_not_announced` is the demand signal for artists not booked yet (e.g. which artists Polish fans keep asking for).
+- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, client, days_to_festival, hour}`, plus `artists_found` and `artists_not_announced` when `artists` was passed.
+- `artists_found` uses canonical lineup names. `artists_not_announced` is the demand signal for artists not booked yet. Each name is logged in normalized form (`_log_name`: lowercase letters and digits only, max 40 characters, so "Travis Scott!" becomes `travisscott`).
+- `days_to_festival` is the number of days from today (UTC) to the festival's first day, negative once it has started.
 - `client` is the AI app's name from MCP `clientInfo` (e.g. `claude-ai`, `openai-mcp`). It names the app, not the fan.
-- No user IDs, no IPs, no conversation text. Timestamps are rounded to the hour.
-- Purpose: organizer insights on where fans come from, which languages to support, and demand over time.
+- No user IDs, no IPs, no free text from the fan. Timestamps are rounded to the hour.
+- Purpose: organizer insights on which artists fans ask for, which languages to support, and when interest peaks before the festival.
+- Summary report: `uv run python scripts/report.py [path]` (defaults to `data/events.jsonl`). It prints the top found and not-announced artists, fan languages, and calls by weeks before the festival. It is stdlib only and never touches the network. Older log lines without `days_to_festival` show as "unknown".
 
 ### Known limitations and TODO
 
@@ -284,10 +288,10 @@ Pages are reduced to the readable text of `<main>` (`_page_text`: no nav, header
 
 ### Analytics
 
-One line per call: `{tool, festival_id, fan_country, fan_language, client, from_city, route_match, stay, days, hour}`.
+One line per call: `{tool, festival_id, fan_country, fan_language, client, from_city, route_match, stay, days, days_to_festival, hour}`.
 - `fan_country` is the matched route's country, else the stated ISO code.
 - `fan_country` comes from the map lookup when there is one.
-- `from_city` is the fan's city in English from the map lookup ("München" -> Munich), else the matched route city, else the input in plain lowercase (max 40 characters). Cities with `route_match` `nearby`/`country`/`none` tell organizers which route pages to add.
+- `from_city` is the matched route city from our own list, or `"unmatched"`. The fan's typed text is never logged, so an address or a city we don't know stays out of the log. `route_match` (`city`, `nearby`, `country`, `none`) still shows which origins need route pages.
 - Only the city name is sent to Google/OpenStreetMap, nothing about the fan.
 
 ### Known limitations
@@ -361,7 +365,7 @@ Serve a host page that iframes the card (`sandbox="allow-scripts"`) and answers 
 
 - **Adding a festival:** add an entry to `FESTIVALS` in `server.py`, with `brand` colours taken from the festival's logo so the cards match its identity. Note that the scrapers are written for `beach-please.ro` HTML (the `/images/lineup/<slug>-<year>.*` image naming and `id="<year>"` anchors). A new festival will likely need its own selectors or a generalized parser.
 - **Tool docstrings are part of the prompt.** The `get_lineup` docstring tells the LLM how to answer (point out returning artists, reply in the fan's language, keep names unchanged, don't guess country from language). Treat edits to it as behavior changes, not just docs. Keep the "Instructions to the LLM" list above in sync with the docstring.
-- **Analytics stay anonymous.** `_log` must not record user IDs, IPs, or precise timestamps. It rounds to the hour. Don't add fields that identify a fan.
+- **Analytics stay anonymous.** `_log` must not record user IDs, IPs, or precise timestamps. It rounds to the hour. Don't add fields that identify a fan, and never log the fan's free text: map a typed value to a fixed list (`from_city`) or normalize it (`_log_name`).
 - **Fan-supplied parameters:** `fan_country` should only be set when the fan stated it. Never infer it from language.
 - **Don't hit live services in tests.** `_fetch`, `_fetch_json`, `_post_json`, `_osm_get`, `_youtube_moments`, and `_build` make real HTTP and `yt-dlp` calls. The test fixture refuses them all and removes `GOOGLE_MAPS_API_KEY`. Mock them (for example `httpx`, `YoutubeDL`, or the `_build` / `_get` functions) and clear `_cache` between tests.
 - **Mind the cache.** `_cache` is a module-level dict shared by both tools (keys: `<festival_id>`, `artists:`, `page:`, `routes:`, `weather:`, `geo:`, `dir:`). It persists across calls within a process, so tests reset it.

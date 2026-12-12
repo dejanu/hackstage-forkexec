@@ -4,9 +4,11 @@ Network and yt-dlp are mocked. The in-memory cache and the analytics log are
 reset for every test so cases do not depend on each other or on data/events.jsonl.
 """
 
+import importlib.util
 import json
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup
@@ -171,8 +173,10 @@ async def test_get_lineup_logs_anonymous_fan_context(monkeypatch, isolated_serve
         "fan_country": "PL",
         "fan_language": "en",
         "client": "fastmcp",  # clientInfo.name sent by fastmcp.Client
+        "days_to_festival": event["days_to_festival"],
         "hour": event["hour"],
     }
+    assert event["days_to_festival"] == (date(2027, 7, 7) - datetime.now(UTC).date()).days
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:00Z", event["hour"])
 
 
@@ -547,12 +551,25 @@ async def test_plan_trip_logs_anonymous_trip_context(monkeypatch, isolated_serve
     await _plan({"from_city": "munich", "first_day": "2027-07-10"})
 
     first, second = (json.loads(line) for line in isolated_server.read_text("utf-8").splitlines())
+    # Typed text is never logged: no route city matched, so "unmatched".
     assert first == {
         "tool": "plan_trip", "festival_id": FESTIVAL_ID, "fan_country": "RO",
-        "fan_language": "ro", "client": "fastmcp", "from_city": "Bucharest",
-        "route_match": "none", "stay": "hotel", "days": 5, "hour": first["hour"],
+        "fan_language": "ro", "client": "fastmcp", "from_city": "unmatched",
+        "route_match": "none", "stay": "hotel", "days": 5,
+        "days_to_festival": first["days_to_festival"], "hour": first["hour"],
     }
+    assert first["days_to_festival"] == (date(2027, 7, 7) - datetime.now(UTC).date()).days
     assert (second["from_city"], second["fan_country"], second["days"]) == ("Munich", "DE", 2)
+
+
+async def test_plan_trip_never_logs_typed_address(monkeypatch, isolated_server) -> None:
+    _install_trip_sources(monkeypatch)
+
+    await _plan({"from_city": "Str. Exemplu 12, Bucuresti"})
+
+    event = json.loads(isolated_server.read_text(encoding="utf-8").strip())
+    assert event["from_city"] == "unmatched"
+    assert "exemplu" not in isolated_server.read_text(encoding="utf-8").lower()
 
 
 async def test_plan_trip_unknown_festival(isolated_server) -> None:
@@ -828,7 +845,8 @@ async def test_get_lineup_logs_requested_artists(monkeypatch, isolated_server) -
         "fan_language": "pl",
         "client": "fastmcp",
         "artists_found": ["Yeat"],
-        "artists_not_announced": ["Travis Scott"],
+        "artists_not_announced": ["travisscott"],
+        "days_to_festival": event["days_to_festival"],
         "hour": event["hour"],
     }
 
@@ -998,3 +1016,38 @@ async def test_analytics_go_to_stderr_when_no_file_is_writable(monkeypatch, tmp_
     assert not result.is_error
     err = capsys.readouterr().err
     assert "the-plug analytics" in err and '"tool": "get_lineup"' in err
+
+
+def test_log_name_keeps_letters_and_digits_and_caps_length() -> None:
+    assert server._log_name("Travis   Scott!") == "travisscott"
+    assert server._log_name("A$AP Rocky") == "asaprocky"
+    assert len(server._log_name("x" * 100)) == 40
+
+
+REPORT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "report.py"
+
+
+def test_report_summarizes_demand_and_timing(tmp_path) -> None:
+    spec = importlib.util.spec_from_file_location("report", REPORT_PATH)
+    report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(report)
+
+    rows = [
+        {"tool": "get_lineup", "fan_language": "pl", "artists_found": ["Yeat"],
+         "artists_not_announced": ["Travis Scott"], "days_to_festival": 100},
+        {"tool": "get_lineup", "fan_language": "pl", "artists_found": ["Yeat"],
+         "artists_not_announced": ["travisscott"], "days_to_festival": 103},
+        {"tool": "plan_trip", "fan_language": "de", "days_to_festival": -2},
+        {"tool": "plan_trip", "fan_language": "de", "days_to_festival": 10},
+    ]
+    log = tmp_path / "events.jsonl"
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n", encoding="utf-8")
+
+    text = report.summarize(report.load_events(log))
+
+    assert "Events: 4" in text  # the damaged line is skipped, not fatal
+    assert "2  travisscott" in text  # raw and normalized names count together
+    assert "2  pl" in text
+    assert "2  98-104 days before" in text
+    assert "1  festival started" in text
+    assert "1  7-13 days before" in text

@@ -392,6 +392,18 @@ def _get(festival_id: str) -> dict:
     return data
 
 
+def _days_to_festival(festival_id: str) -> int:
+    """Days from today (UTC) to the festival's first day; negative once it has started."""
+    start = date.fromisoformat(FESTIVALS[festival_id]["dates"][0])
+    return (start - datetime.now(UTC).date()).days
+
+
+def _log_name(name: str) -> str:
+    """Log form of a fan-typed artist name: lowercase letters and digits only, capped.
+    Demand can be counted per artist without keeping the fan's exact wording."""
+    return _key(name)[:40]
+
+
 def _log(event: dict) -> None:
     """Anonymous analytics: no user IDs, no IPs, timestamp rounded to the hour.
 
@@ -983,6 +995,7 @@ def get_lineup(
         "fan_country": fan_country.upper() if fan_country else None,
         "fan_language": fan_language.lower() if fan_language else None,
         "client": _client_name(ctx),
+        "days_to_festival": _days_to_festival(festival_id),
     }
     if artists:
         found, missing = _select_artists(data["artists"], _split_requested(artists))
@@ -997,7 +1010,7 @@ def get_lineup(
                 "Artists in not_announced are not on the lineup yet; more may be announced."
             ]
         event["artists_found"] = [a["name"] for a in found]
-        event["artists_not_announced"] = [m["requested"] for m in missing]
+        event["artists_not_announced"] = [_log_name(m["requested"]) for m in missing]
     _log(event)
     return data
 
@@ -1126,14 +1139,12 @@ def plan_trip(
         or (fan_country.upper() if fan_country and len(fan_country) == 2 else None),
         "fan_language": language,
         "client": _client_name(ctx),
-        # The fan's city in English (from the map lookup), else their input in plain
-        # lowercase, so organizers see where fans come from and which routes are missing.
-        "from_city": (route and route["place"] and route["place"]["name"])
-        or (route and route["match"] == "city" and route["city"])
-        or _plain(from_city)[:40] or None,
+        # Only the matched route city from our own list, never the fan's typed text.
+        "from_city": (route and route["city"]) or "unmatched",
         "route_match": route["match"] if route else None,
         "stay": stay,
         "days": len(attending),
+        "days_to_festival": _days_to_festival(festival_id),
     })
 
     return {
