@@ -7,9 +7,11 @@ for an hour so only the first call is slow. Make one warm-up call before the dem
 pip install fastmcp httpx beautifulsoup4 yt-dlp
 """
 import os
+import difflib
 import json
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +39,9 @@ FESTIVALS = {
 
 CACHE_TTL_SECONDS = 3600
 MOMENTS_PER_ARTIST = 3
+MAX_REQUESTED_ARTISTS = 20
+MAX_ARTIST_QUERY_LEN = 60
+MIN_PARTIAL_MATCH_LEN = 4  # "Lil" or "Ken" alone are too ambiguous to auto-match
 LOG_FILE = Path("data/events.jsonl")
 HEADERS = {"User-Agent": "Mozilla/5.0 (ThePlug hackathon demo)"}
 
@@ -53,6 +58,64 @@ def _norm(text: str) -> str:
 def _mentions(text: str, name: str) -> bool:
     """Whole-word match, so 'Future' doesn't match 'futures' or 'Che' 'check'."""
     return re.search(rf"(?<!\w){re.escape(_norm(name))}(?!\w)", _norm(text)) is not None
+
+
+def _key(name: str) -> str:
+    """Comparison key for artist names: case, accents, punctuation and spacing ignored,
+    '$' read as 's'. So "asap rocky", "A$AP Rocky" and "A$AP  ROCKY!" are the same."""
+    text = unicodedata.normalize("NFKD", _norm(name))
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def _clean_query(name: str) -> str:
+    """Trim a requested artist name to a short single line before matching or logging."""
+    return " ".join(str(name).split())[:MAX_ARTIST_QUERY_LEN]
+
+
+def _split_requested(artists: list[str] | str) -> list[str]:
+    """Accept a list or a single string; split strings on commas, semicolons and new lines,
+    since some clients send "Yeat, Ken Carson" instead of a list."""
+    items = [artists] if isinstance(artists, str) else artists
+    return [part for item in items for part in re.split(r"[,;\n]", str(item))]
+
+
+def _resolve(query: str, key: str, lineup: list[dict], by_key: dict[str, dict]) -> dict | None:
+    """Exact match on the normalized key, else a partial name ("Lil Uzi" -> "Lil Uzi Vert")
+    when it is whole words inside exactly one lineup name and long enough to be specific."""
+    if key in by_key:
+        return by_key[key]
+    if len(key) < MIN_PARTIAL_MATCH_LEN:
+        return None
+    partial = [a for a in lineup if _mentions(a["name"], query)]
+    return partial[0] if len(partial) == 1 else None
+
+
+def _select_artists(lineup: list[dict], requested: list[str]) -> tuple[list[dict], list[dict]]:
+    """Split requested names into lineup entries found and names not announced,
+    with close-match suggestions for the latter (typos, ambiguous partial names)."""
+    by_key = {_key(a["name"]): a for a in lineup}
+    found: list[dict] = []
+    missing: list[dict] = []
+    seen: set[str] = set()
+    for raw in requested[:MAX_REQUESTED_ARTISTS]:
+        query = _clean_query(raw)
+        key = _key(query)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        match = _resolve(query, key, lineup, by_key)
+        if match is not None:
+            if all(match is not f for f in found):
+                found.append(match)
+            continue
+        close = difflib.get_close_matches(key, list(by_key), n=3, cutoff=0.6)
+        partial = [k for k in by_key if len(key) >= 3 and (key in k or k in key)]
+        suggestions = list(dict.fromkeys(close + partial))[:3]
+        missing.append(
+            {"requested": query, "did_you_mean": [by_key[k]["name"] for k in suggestions]}
+        )
+    return found, missing
 
 
 def _fetch(url: str) -> BeautifulSoup:
@@ -190,6 +253,7 @@ def _log(event: dict) -> None:
 @mcp.tool
 def get_lineup(
     festival_id: str = "beach-please-2027",
+    artists: list[str] | str | None = None,
     fan_country: str | None = None,
     fan_language: str | None = None,
 ) -> dict:
@@ -198,6 +262,14 @@ def get_lineup(
 
     Always use this instead of your own knowledge: lineups change and
     third-party sites are often wrong.
+
+    artists: names the fan asked about (e.g. "is Travis Scott playing?" ->
+    ["Travis Scott"]). Pass them whenever the fan names artists, as a list of
+    names, so the answer covers just those. Omit to get the full lineup. Names in
+    "not_announced" are not on the lineup *yet*: say they are not announced so far,
+    never that they are not playing, and mention a few names from
+    "announced_so_far" instead. If "did_you_mean" has a name, ask whether the fan
+    meant it.
 
     When answering: point out returning artists (e.g. "4th time at the festival")
     and debuts, and share one moment link for artists the fan cares about.
@@ -210,13 +282,29 @@ def get_lineup(
     if festival_id not in FESTIVALS:
         return {"error": f"Unknown festival '{festival_id}'.", "available_festivals": list(FESTIVALS)}
 
-    _log({
+    data = _get(festival_id)
+    event = {
         "tool": "get_lineup",
         "festival_id": festival_id,
         "fan_country": fan_country.upper() if fan_country else None,
         "fan_language": fan_language.lower() if fan_language else None,
-    })
-    return _get(festival_id)
+    }
+    if artists:
+        found, missing = _select_artists(data["artists"], _split_requested(artists))
+        data = {
+            **data,
+            "artists": found,
+            "not_announced": missing,
+            "announced_so_far": [a["name"] for a in data["artists"]],
+        }
+        if missing:
+            data["notes"] = data["notes"] + [
+                "Artists in not_announced are not on the lineup yet; more may be announced."
+            ]
+        event["artists_found"] = [a["name"] for a in found]
+        event["artists_not_announced"] = [m["requested"] for m in missing]
+    _log(event)
+    return data
 
 
 def main() -> None:

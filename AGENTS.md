@@ -88,6 +88,7 @@ This is a demo. All work happens at call time. A separate ingestion pipeline com
 ```python
 get_lineup(
     festival_id: str = "beach-please-2027",
+    artists: list[str] | str | None = None, # names the fan asked about; omit for the full lineup
     fan_country: str | None = None,   # ISO 3166, only if the fan stated it; never inferred from language
     fan_language: str | None = None,  # ISO 639-1, the language the fan writes in
 ) -> dict
@@ -106,18 +107,20 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 ### Flow
 
 1. Unknown `festival_id`: return an error and the list of available festivals.
-2. Log an anonymous analytics event.
-3. Return cached data if it is under 1 hour old. Otherwise rebuild:
+2. Return cached data if it is under 1 hour old. Otherwise rebuild:
    - Scrape the lineup and the previous-editions page (httpx + BeautifulSoup).
    - Search YouTube per artist in parallel (5 threads).
    - Keep only videos whose title names the artist (whole word).
    - Rank Shorts first, then by views. Keep the top 3.
-4. If a rebuild fails and cached data exists, return the cached data with a note.
+3. If a rebuild fails and cached data exists, return the cached data with a note.
+4. If `artists` is given, keep only those lineup entries (`_select_artists`). A single string is split on commas, semicolons and new lines (`_split_requested`). Names not on the lineup go to `not_announced` with up to 3 `did_you_mean` suggestions (difflib close matches plus substring matches), and a note is added. `announced_so_far` lists every lineup name so the LLM can offer alternatives. At most 20 names are processed, each trimmed to 60 characters. The cached full lineup is never modified.
+5. Log an anonymous analytics event (after the data is ready, so a failed build logs nothing).
 
 ### Matching rules
 
 - Whole-word, case-insensitive, so "Che" doesn't match "check".
 - `$` is treated as `s`, so A$AP Rocky = ASAP Rocky.
+- Requested artist names are compared with `_key`: case, accents, punctuation and spaces are ignored and `$` is read as `s`, so "asap rocky" finds "A$AP Rocky". A partial name counts as found when it is whole words inside exactly one lineup name and at least 4 characters long (`_resolve`, `MIN_PARTIAL_MATCH_LEN`): "Lil Uzi" finds "Lil Uzi Vert", but "Lil" or "Ken" alone only get suggestions. Fuzzy (typo) matches are only suggested, never auto-selected.
 - A video counts as a Short if its URL contains `/shorts/` or it is 3 minutes or less.
 
 ### Response shape
@@ -140,15 +143,25 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 }
 ```
 
+When `artists` is passed, `artists` holds only the matches and these are added:
+
+```json
+"not_announced": [{"requested": "Yaet", "did_you_mean": ["Yeat"]}],
+"announced_so_far": ["Lil Uzi Vert", "Yeat", "Swae Lee", "Ken Carson"],
+"notes": ["...", "Artists in not_announced are not on the lineup yet; more may be announced."]
+```
+
 ### Instructions to the LLM (in the docstring)
 
 - Always use this tool instead of your own knowledge.
+- Pass `artists` whenever the fan names artists. For `not_announced` names, say "not announced so far", never "not playing", and mention a few names from `announced_so_far`. Ask about `did_you_mean` suggestions.
 - Point out returning artists and debuts. Share one moment link for artists the fan cares about.
 - Reply in the fan's language. Keep artist names and video titles unchanged.
 
 ### Analytics (GDPR-safe)
 
-- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, hour}`.
+- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, hour}`, plus `artists_found` and `artists_not_announced` when `artists` was passed.
+- `artists_not_announced` is the demand signal for artists not booked yet (e.g. which artists Polish fans keep asking for).
 - No user IDs, no IPs, no conversation text. Timestamps are rounded to the hour.
 - Purpose: organizer insights on where fans come from, which languages to support, and demand over time.
 
@@ -160,7 +173,6 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 - No `day` or `headliner` data. The site doesn't publish it yet.
 - Not yet logged: which client the call came from (Claude, ChatGPT, etc.), available via MCP `clientInfo`.
 - Planned: move scraping and YouTube search into the ingestion pipeline, so the tool reads from local data.
-- Planned: a separate `check_artist` tool ("is X playing?").
 
 ## Conventions and constraints
 
