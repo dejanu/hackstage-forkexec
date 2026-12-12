@@ -164,7 +164,8 @@ When `artists` is passed, `artists` holds only the matches and these are added:
 
 ### Analytics (GDPR-safe)
 
-- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, client, hour}`.
+- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, client, hour}`, plus `artists_found` and `artists_not_announced` when `artists` was passed.
+- `artists_not_announced` is the demand signal for artists not booked yet (e.g. which artists Polish fans keep asking for).
 - `client` is the AI app's name from MCP `clientInfo` (e.g. `claude-ai`, `openai-mcp`). It names the app, not the fan.
 - No user IDs, no IPs, no conversation text. Timestamps are rounded to the hour.
 - Purpose: organizer insights on where fans come from, which languages to support, and demand over time.
