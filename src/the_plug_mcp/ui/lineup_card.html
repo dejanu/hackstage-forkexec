@@ -1,0 +1,656 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineup</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #ffffff);
+    --bg2: var(--color-background-secondary, #f6f4f1);
+    --text: var(--color-text-primary, #1d1b19);
+    --text2: var(--color-text-secondary, #6b645d);
+    --border: var(--color-border-secondary, #e7e2dc);
+    --accent: #ff5a36;
+    --accent2: #ff2d87;
+    --ok: #1f9d55;
+    --wait: #b7791f;
+    --radius: var(--border-radius-lg, 14px);
+    --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  }
+  .dark {
+    --bg: var(--color-background-primary, #1e1d1c);
+    --bg2: var(--color-background-secondary, #2a2826);
+    --text: var(--color-text-primary, #f4f1ed);
+    --text2: var(--color-text-secondary, #b3aca4);
+    --border: var(--color-border-secondary, #3a3734);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 14px/1.45 var(--font); color: var(--text); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .hero {
+    position: relative; padding: 18px 18px 16px; color: #fff;
+    background: linear-gradient(120deg, #ff8a00 0%, #ff2d87 55%, #7b2ff7 100%);
+  }
+  .hero .festival { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+  .hero .title { font-size: 21px; font-weight: 700; margin: 4px 0 2px; }
+  .hero .dates { font-size: 13px; opacity: .95; }
+  .hero .countdown {
+    position: absolute; top: 14px; right: 14px; background: rgba(255,255,255,.22);
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .expand { position: absolute; bottom: 12px; right: 14px; background: none; border: 0; color: #fff; opacity: .85; font-size: 12px; }
+  .section { padding: 14px 18px; border-top: 1px solid var(--border); }
+  h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); font-weight: 600; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab { border: 0; background: none; padding: 5px 10px; border-radius: 8px; color: var(--text2); font-weight: 600; }
+  .tab.on { background: var(--bg2); color: var(--text); }
+  .muted { color: var(--text2); font-size: 13px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg2); color: var(--text2); }
+  .badge.debut { background: rgba(123,47,247,.14); color: #7b2ff7; }
+  .dark .badge.debut { color: #b48cff; }
+  .badge.ok { background: rgba(31,157,85,.14); color: var(--ok); }
+  .badge.warn { background: rgba(183,121,31,.14); color: var(--wait); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .artist { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .artist.asked { border-color: rgba(255,90,54,.55); box-shadow: 0 0 0 1px rgba(255,90,54,.25) inset; }
+  .artist .top { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; }
+  .branded-avatar { font-family: "Arial Black", Impact, var(--font); font-style: italic; border: 2px solid var(--ink); }
+  .dark .branded-avatar { border-color: var(--stroke); }
+  .avatar {
+    width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 15px; letter-spacing: .02em;
+  }
+  .name { font-weight: 700; font-size: 15px; line-height: 1.2; }
+  .sub { font-size: 12px; color: var(--text2); margin-top: 3px; }
+  .fav { border: 0; background: none; font-size: 20px; line-height: 1; padding: 4px; color: var(--text2); }
+  .fav.on { color: var(--accent2); }
+  .watch {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    border: 1px solid var(--border); background: var(--bg2); border-radius: 10px; padding: 7px 10px;
+  }
+  .watch .play {
+    flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .watch .vt { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .watch .vm { font-size: 11px; color: var(--text2); }
+  .watch .vtext { min-width: 0; flex: 1; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent2); font-weight: 600; font-size: 13px; }
+  .btn { border: 1px solid var(--border); background: var(--bg2); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .missing { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+  .missing b { font-size: 14px; }
+  .notes { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text2); }
+  .replies { display: flex; gap: 8px; flex-wrap: wrap; }
+  .footer { padding: 10px 18px 14px; font-size: 12px; color: var(--text2); border-top: 1px solid var(--border); }
+  .updating { position: absolute; inset: 0; background: rgba(0,0,0,.12); display: none; align-items: center; justify-content: center; z-index: 2; }
+  .updating span { background: var(--bg); color: var(--text); padding: 8px 14px; border-radius: 999px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  .busy .updating { display: flex; }
+  .wrap { position: relative; }
+  .error { color: #c53030; font-size: 13px; margin-top: 6px; }
+  .empty { padding: 24px 18px; color: var(--text2); text-align: center; }
+
+  /* ---------- festival identity: applied when the result carries festival.brand ---------- */
+  :root { --brand: #ff2d87; --brand2: #ffb800; --ink: #141414; --stroke: var(--ink);
+    --brand-text: color-mix(in srgb, var(--brand) 62%, #000); }
+  .dark { --stroke: #f4f1ed; --brand-text: color-mix(in srgb, var(--brand) 55%, #fff); }
+  .branded .card { border: 2px solid var(--stroke); }
+  .branded .hero { background: var(--brand); overflow: hidden; padding-bottom: 20px; }
+  .branded .hero::before {
+    content: ""; position: absolute; right: -24px; top: -46px; width: 240px; height: 210px;
+    background: var(--brand2); clip-path: polygon(0 0, 100% 0, 50% 100%); transform: rotate(-7deg);
+  }
+  .branded .hero > * { position: relative; }
+  .branded .hero > .countdown, .branded .hero > .expand { position: absolute; }
+  .branded .hero .festival { font-weight: 800; opacity: 1; text-shadow: 1px 1px 0 var(--ink); }
+  .branded .hero .title, .branded .hero .route {
+    font-family: "Arial Black", "Helvetica Neue", Impact, var(--font); font-weight: 900; font-style: italic;
+    text-transform: uppercase; font-size: 23px; line-height: 1.1; margin: 8px 0 8px; max-width: 88%;
+    text-shadow: 2px 2px 0 var(--ink), 3px 3px 0 var(--ink); transform: rotate(-1.5deg); transform-origin: left center;
+  }
+  .branded .hero .dates { font-weight: 700; text-shadow: 1px 1px 0 rgba(0,0,0,.35); }
+  .branded .hero .countdown {
+    background: var(--ink); color: var(--brand2); border-radius: 6px; transform: rotate(4deg);
+    font-weight: 800; text-transform: uppercase; letter-spacing: .03em;
+  }
+  .branded .hero .expand { color: #fff; opacity: 1; font-weight: 700; text-shadow: 1px 1px 0 var(--ink); }
+  .branded h3 {
+    display: inline-block; color: var(--text); font-style: italic; font-weight: 900; padding: 0 3px;
+    box-shadow: inset 0 -7px 0 var(--brand2);
+  }
+  .dark.branded h3 { box-shadow: inset 0 -7px 0 color-mix(in srgb, var(--brand2) 45%, transparent); }
+  .branded .btn { border: 2px solid var(--stroke); }
+  .branded .btn.primary {
+    background: var(--brand2); border-color: var(--ink); color: var(--ink); font-weight: 800;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .branded .btn.primary:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  .dark.branded .btn.primary { box-shadow: 3px 3px 0 var(--brand); }
+  .branded .link { color: var(--brand-text); }
+  .branded .badge.debut { background: var(--brand2); color: var(--ink); }
+  .branded .badge.ok { background: color-mix(in srgb, var(--brand) 16%, transparent); color: var(--brand-text); }
+  .branded .chip.on, .branded .seg button.on, .branded .tab.on { background: var(--ink); color: var(--brand2); border-color: var(--ink); }
+  .dark.branded .chip.on, .dark.branded .seg button.on, .dark.branded .tab.on { background: var(--brand2); color: var(--ink); }
+  .branded .artist { border: 2px solid var(--stroke); }
+  .branded .artist.asked { border-color: var(--brand); box-shadow: 4px 4px 0 var(--brand2); }
+  .branded .watch .play { background: var(--brand); }
+  .branded .fav.on { color: var(--brand); }
+  .branded .check input { accent-color: var(--brand); }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="card" id="root"><div class="empty" id="loading">Loading the lineup…</div></div>
+  <div class="updating"><span id="updating-text">Updating…</span></div>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- strings (fan's language; English fallback) ----------
+  const STRINGS = {
+    en: {
+      loading: "Loading the lineup…", updating: "Updating…", daysToGo: "{n} days to go", today: "It's festival time!",
+      announced: "{n} artists announced · more to come", all: "All", returning: "Returning", debuts: "Debuts",
+      debut: "Debut", times: "{n}× at the festival", played: "Played {years}", watch: "Watch", views: "{n} views",
+      moreVideos: "More videos ({n})", lessVideos: "Fewer videos", noVideos: "No videos yet",
+      yourArtists: "Your artists", lineup: "Lineup so far", notAnnounced: "Not announced yet",
+      didYouMean: "Did you mean {name}?", fullLineup: "See the full lineup ({n})", favorite: "Favourite",
+      planTrip: "Plan my trip for these", msgPlan: "Plan my trip to {festival} to see {names}.",
+      similar: "Similar to {name}?", msgSimilar: "Which artists on the {festival} lineup would I like if I like {name}?",
+      sources: "Sources", expand: "Expand", error: "Couldn't load the lineup. Try again.", nothing: "No artists match this filter.",
+    },
+    ro: {
+      loading: "Încarc line-up-ul…", updating: "Actualizez…", daysToGo: "{n} zile până la festival", today: "E festival!",
+      announced: "{n} artiști anunțați · urmează și alții", all: "Toți", returning: "Revin", debuts: "Debuturi",
+      debut: "Debut", times: "a {n}-a oară la festival", played: "A mai cântat în {years}", watch: "Urmărește", views: "{n} vizualizări",
+      moreVideos: "Mai multe clipuri ({n})", lessVideos: "Mai puține clipuri", noVideos: "Încă nu sunt clipuri",
+      yourArtists: "Artiștii tăi", lineup: "Line-up până acum", notAnnounced: "Încă neanunțat",
+      didYouMean: "Te referi la {name}?", fullLineup: "Vezi tot line-up-ul ({n})", favorite: "Favorit",
+      planTrip: "Planifică-mi călătoria", msgPlan: "Planifică-mi călătoria la {festival} ca să-i văd pe {names}.",
+      similar: "Ce seamănă cu {name}?", msgSimilar: "Ce artiști din line-up-ul {festival} mi-ar plăcea dacă îmi place {name}?",
+      sources: "Surse", expand: "Mărește", error: "Nu am putut încărca line-up-ul. Încearcă din nou.", nothing: "Niciun artist pentru acest filtru.",
+    },
+    de: {
+      loading: "Line-up wird geladen…", updating: "Wird aktualisiert…", daysToGo: "Noch {n} Tage", today: "Festivalzeit!",
+      announced: "{n} Artists angekündigt · weitere folgen", all: "Alle", returning: "Wieder dabei", debuts: "Debüts",
+      debut: "Debüt", times: "{n}× beim Festival", played: "Dabei: {years}", watch: "Ansehen", views: "{n} Aufrufe",
+      moreVideos: "Mehr Videos ({n})", lessVideos: "Weniger Videos", noVideos: "Noch keine Videos",
+      yourArtists: "Deine Artists", lineup: "Bisheriges Line-up", notAnnounced: "Noch nicht angekündigt",
+      didYouMean: "Meintest du {name}?", fullLineup: "Ganzes Line-up ansehen ({n})", favorite: "Favorit",
+      planTrip: "Reise dafür planen", msgPlan: "Plane meine Reise zu {festival}, um {names} zu sehen.",
+      similar: "Ähnlich wie {name}?", msgSimilar: "Welche Artists im Line-up von {festival} würden mir gefallen, wenn ich {name} mag?",
+      sources: "Quellen", expand: "Vergrößern", error: "Line-up konnte nicht geladen werden. Bitte erneut versuchen.", nothing: "Keine Artists für diesen Filter.",
+    },
+    pl: {
+      loading: "Ładuję line-up…", updating: "Aktualizuję…", daysToGo: "{n} dni do festiwalu", today: "Czas na festiwal!",
+      announced: "Ogłoszeni artyści: {n} · kolejni wkrótce", all: "Wszyscy", returning: "Powracający", debuts: "Debiuty",
+      debut: "Debiut", times: "{n}× na festiwalu", played: "Wcześniejsze edycje: {years}", watch: "Oglądaj", views: "Wyświetlenia: {n}",
+      moreVideos: "Więcej filmów ({n})", lessVideos: "Mniej filmów", noVideos: "Brak filmów",
+      yourArtists: "Twoi artyści", lineup: "Dotychczasowy line-up", notAnnounced: "Jeszcze nie ogłoszony",
+      didYouMean: "Czy chodziło o {name}?", fullLineup: "Zobacz cały line-up ({n})", favorite: "Ulubiony",
+      planTrip: "Zaplanuj podróż", msgPlan: "Zaplanuj moją podróż na {festival}, żeby zobaczyć: {names}.",
+      similar: "Podobni do {name}?", msgSimilar: "Których artystów z line-upu {festival} polubię, jeśli lubię {name}?",
+      sources: "Źródła", expand: "Powiększ", error: "Nie udało się załadować line-upu. Spróbuj ponownie.", nothing: "Brak artystów dla tego filtra.",
+    },
+    ru: {
+      loading: "Загружаю лайнап…", updating: "Обновляю…", daysToGo: "До фестиваля {n} дн.", today: "Фестиваль уже идёт!",
+      announced: "Объявлено артистов: {n} · будут ещё", all: "Все", returning: "Возвращаются", debuts: "Дебюты",
+      debut: "Дебют", times: "{n}-й раз на фестивале", played: "Прошлые выступления: {years}", watch: "Смотреть", views: "Просмотров: {n}",
+      moreVideos: "Ещё видео ({n})", lessVideos: "Свернуть", noVideos: "Видео пока нет",
+      yourArtists: "Ваши артисты", lineup: "Лайнап на сегодня", notAnnounced: "Пока не объявлен",
+      didYouMean: "Вы имели в виду {name}?", fullLineup: "Весь лайнап ({n})", favorite: "В избранное",
+      planTrip: "Спланировать поездку", msgPlan: "Спланируй мою поездку на {festival}, чтобы увидеть: {names}.",
+      similar: "Похожие на {name}?", msgSimilar: "Кто из лайнапа {festival} мне понравится, если я люблю {name}?",
+      sources: "Источники", expand: "Развернуть", error: "Не удалось загрузить лайнап. Попробуйте ещё раз.", nothing: "Нет артистов для этого фильтра.",
+    },
+    es: {
+      loading: "Cargando el cartel…", updating: "Actualizando…", daysToGo: "Faltan {n} días", today: "¡Es el festival!",
+      announced: "{n} artistas anunciados · vienen más", all: "Todos", returning: "Repiten", debuts: "Debuts",
+      debut: "Debut", times: "{n}ª vez en el festival", played: "Ediciones anteriores: {years}", watch: "Ver", views: "{n} visualizaciones",
+      moreVideos: "Más vídeos ({n})", lessVideos: "Menos vídeos", noVideos: "Aún no hay vídeos",
+      yourArtists: "Tus artistas", lineup: "Cartel hasta ahora", notAnnounced: "Aún no anunciado",
+      didYouMean: "¿Quisiste decir {name}?", fullLineup: "Ver todo el cartel ({n})", favorite: "Favorito",
+      planTrip: "Planear mi viaje", msgPlan: "Planea mi viaje a {festival} para ver a {names}.",
+      similar: "¿Parecidos a {name}?", msgSimilar: "¿Qué artistas del cartel de {festival} me gustarían si me gusta {name}?",
+      sources: "Fuentes", expand: "Ampliar", error: "No se pudo cargar el cartel. Inténtalo de nuevo.", nothing: "Ningún artista con este filtro.",
+    },
+  };
+
+  // ---------- state ----------
+  const state = {
+    data: null,          // last get_lineup result
+    args: {},            // arguments of the last get_lineup call
+    lang: "en",
+    locale: "en",
+    filter: "all",       // all | returning | debut
+    favs: [],            // artist names the fan hearted, in order
+    open: {},            // artist name -> more videos shown
+    error: null,
+    hostContext: {},
+  };
+
+  function t(key, vars) {
+    const table = STRINGS[state.lang] || STRINGS.en;
+    const s = table[key] != null ? table[key] : STRINGS.en[key];
+    return String(s).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
+  }
+
+  // ---------- host bridge: MCP Apps (postMessage JSON-RPC), ChatGPT window.openai fallback ----------
+  let nextId = 1;
+  const pending = new Map();
+  const openai = window.openai;
+
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+
+  function request(method, params) {
+    const id = nextId++;
+    post({ jsonrpc: "2.0", id, method, params: params || {} });
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (pending.has(id)) { pending.delete(id); reject(new Error("timeout: " + method)); }
+      }, 60000);
+    });
+  }
+
+  function notify(method, params) { post({ jsonrpc: "2.0", method, params: params || {} }); }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id != null && !msg.method) {           // response to our request
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message || "error"));
+      else p.resolve(msg.result);
+      return;
+    }
+    const params = msg.params || {};
+    switch (msg.method) {
+      case "ui/notifications/tool-input":
+        if (params.arguments) { state.args = Object.assign({}, params.arguments); setLanguage(); }
+        break;
+      case "ui/notifications/tool-result":
+        receiveResult(params);
+        break;
+      case "ui/notifications/host-context-changed":
+        applyHostContext(Object.assign(state.hostContext, params));
+        break;
+      default:
+        if (msg.id != null) post({ jsonrpc: "2.0", id: msg.id, result: {} }); // teardown, ping, …
+    }
+  });
+
+  async function connect() {
+    try {
+      const result = await request("ui/initialize", {
+        appInfo: { name: "the-plug-lineup-card", version: "1.0.0" },
+        appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+        protocolVersion: "2026-01-26",
+      });
+      applyHostContext((result && result.hostContext) || {});
+      notify("ui/notifications/initialized");
+    } catch (e) {
+      // Not an MCP Apps host (or no answer): the window.openai path may still work.
+    }
+  }
+
+  async function callGetLineup(args) {
+    if (openai && openai.callTool) return extract(await openai.callTool("get_lineup", args));
+    return extract(await request("tools/call", { name: "get_lineup", arguments: args }));
+  }
+
+  function sendMessage(text) {
+    if (openai && openai.sendFollowUpMessage) return openai.sendFollowUpMessage({ prompt: text });
+    return request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  function updateModelContext(text) {
+    if (openai) return;  // ChatGPT sees tool calls made by the widget; favourites go to widgetState
+    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  function openLink(url) {
+    if (!url || !/^https:\/\//.test(url)) return;
+    if (openai && openai.openExternal) { openai.openExternal({ href: url }); return; }
+    request("ui/open-link", { url }).catch(() => window.open(url, "_blank", "noopener"));
+  }
+
+  function requestFullscreen() {
+    if (openai && openai.requestDisplayMode) { openai.requestDisplayMode({ mode: "fullscreen" }); return; }
+    request("ui/request-display-mode", { mode: "fullscreen" }).catch(() => {});
+  }
+
+  function extract(result) {
+    if (!result) return null;
+    if (result.structuredContent) return result.structuredContent;
+    if (result.festival || result.error) return result;  // already the data (window.openai.toolOutput)
+    const text = (result.content || []).find((c) => c.type === "text");
+    if (text) { try { return JSON.parse(text.text); } catch (e) { /* not JSON */ } }
+    return null;
+  }
+
+  function receiveResult(result) {
+    const data = extract(result);
+    if (!data || data.error) {
+      state.error = (data && data.error) || t("error");
+      render();
+      return;
+    }
+    const first = !state.data;
+    state.data = data;
+    state.error = null;
+    if (!state.args.festival_id && data.festival) state.args.festival_id = data.festival.id;
+    // The artists the fan asked about start as favourites.
+    if (first && data.not_announced && !state.favs.length) state.favs = data.artists.map((a) => a.name);
+    setLanguage();
+    render();
+  }
+
+  function applyHostContext(ctx) {
+    state.hostContext = ctx || {};
+    document.documentElement.classList.toggle("dark", state.hostContext.theme === "dark");
+    const vars = (state.hostContext.styles || {}).variables || {};
+    for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+    setLanguage();
+    render();
+  }
+
+  function setLanguage() {
+    const fromArgs = (state.args.fan_language || "").toLowerCase();
+    const fromHost = (state.hostContext.locale || navigator.language || "en").toLowerCase();
+    const lang = fromArgs || fromHost.split("-")[0];
+    state.lang = STRINGS[lang] ? lang : "en";
+    state.locale = fromArgs || state.hostContext.locale || navigator.language || "en";
+    const loading = document.getElementById("loading");
+    if (loading) loading.textContent = t("loading");
+    document.getElementById("updating-text").textContent = t("updating");
+  }
+
+  // ---------- interactions ----------
+  function requested() {
+    const a = state.args.artists;
+    if (!a) return [];
+    return [].concat(a).flatMap((s) => String(s).split(/[,;\n]/)).map((s) => s.trim()).filter(Boolean);
+  }
+
+  async function reload(args, contextNote) {
+    setBusy(true);
+    try {
+      const data = await callGetLineup(args);
+      if (!data || data.error) throw new Error((data && data.error) || "no data");
+      state.args = args;
+      state.data = data;
+      state.error = null;
+      if (contextNote) updateModelContext(contextNote);  // for the AI, always in English
+    } catch (e) {
+      state.error = t("error");
+    }
+    setBusy(false);
+    render();
+  }
+
+  function pickSuggestion(asked, name) {
+    const names = requested().map((r) => (r === asked ? name : r));
+    if (!state.favs.includes(name)) state.favs.push(name);
+    reload(Object.assign({}, state.args, { artists: names }),
+      'In the lineup card the fan confirmed they meant "' + name + '" (they typed "' + asked + '").');
+  }
+
+  function showFullLineup() {
+    const args = Object.assign({}, state.args);
+    delete args.artists;
+    reload(args, "The fan opened the full lineup in the card.");
+  }
+
+  let favTimer = null;
+  function toggleFav(name) {
+    const i = state.favs.indexOf(name);
+    if (i >= 0) state.favs.splice(i, 1); else state.favs.push(name);
+    render();
+    if (openai && openai.setWidgetState) openai.setWidgetState({ favs: state.favs });
+    clearTimeout(favTimer);
+    favTimer = setTimeout(() => updateModelContext(state.favs.length
+      ? "In the lineup card the fan marked these artists as favourites: " + state.favs.join(", ") + "."
+      : "The fan has no favourite artists marked in the lineup card."), 800);
+  }
+
+  function setBusy(on) { document.getElementById("wrap").classList.toggle("busy", on); }
+
+  // ---------- rendering (DOM API only: names and video titles are never parsed as HTML) ----------
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of [].concat(children || []).flat(Infinity)) {
+      if (c == null || c === false) continue;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return node;
+  }
+
+  function fmtDate(iso, opts) {
+    try { return new Date(iso + "T12:00:00Z").toLocaleDateString(state.locale, Object.assign({ timeZone: "UTC" }, opts)); }
+    catch (e) { return iso; }
+  }
+
+  function fmtViews(n) {
+    try { return new Intl.NumberFormat(state.locale, { notation: "compact", maximumFractionDigits: 1 }).format(n); }
+    catch (e) { return String(n); }
+  }
+
+  function daysUntil(iso) {
+    const now = new Date();
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((Date.parse(iso + "T00:00:00Z") - today) / 86400000);
+  }
+
+  function section(title, body) {
+    return el("div", { class: "section" }, [title ? el("h3", { text: title }) : null].concat(body));
+  }
+
+  const GRADIENTS = [
+    ["#ff8a00", "#ff2d87"], ["#ff2d87", "#7b2ff7"], ["#7b2ff7", "#2f80ed"],
+    ["#00b4a0", "#2f80ed"], ["#ff5a36", "#ffb800"], ["#e0245e", "#ff8a00"],
+  ];
+  function avatar(name) {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    const initials = name.replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean)
+      .slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "♪";
+    if (document.documentElement.classList.contains("branded")) {
+      // Festival colours: magenta with white letters, or black with lime letters.
+      const style = h % 2 ? "background:var(--ink);color:var(--brand2)" : "background:var(--brand);text-shadow:1px 1px 0 var(--ink)";
+      return el("div", { class: "avatar branded-avatar", style, text: initials });
+    }
+    const [a, b] = GRADIENTS[h % GRADIENTS.length];
+    return el("div", { class: "avatar", style: "background:linear-gradient(135deg," + a + "," + b + ")", text: initials });
+  }
+
+  function hero(d) {
+    const f = d.festival;
+    const [start, end] = f.dates || [];
+    const until = start ? daysUntil(start) : null;
+    let countdown = null;
+    if (until != null && until > 0) countdown = t("daysToGo", { n: until });
+    else if (until != null && end && daysUntil(end) >= 0) countdown = t("today");
+    const total = (d.announced_so_far || d.artists).length;
+    return el("div", { class: "hero" }, [
+      el("div", { class: "festival", text: f.name }),
+      el("div", { class: "title", text: t("announced", { n: total }) }),
+      el("div", { class: "dates", text: (start ? fmtDate(start, { day: "numeric", month: "short" }) + " – "
+        + fmtDate(end, { day: "numeric", month: "short", year: "numeric" }) : "") + (f.venue ? " · " + f.venue : "") }),
+      countdown ? el("div", { class: "countdown", text: countdown }) : null,
+      state.hostContext.displayMode !== "fullscreen"
+        ? el("button", { class: "expand", text: "⤢ " + t("expand"), onclick: requestFullscreen }) : null,
+    ]);
+  }
+
+  function videoButton(m) {
+    return el("button", { class: "watch", title: m.title, onclick: () => openLink(m.url) }, [
+      el("span", { class: "play", text: "▶" }),
+      el("span", { class: "vtext" }, [
+        el("div", { class: "vt", text: m.title }),
+        m.views != null ? el("div", { class: "vm", text: t("views", { n: fmtViews(m.views) }) }) : null,
+      ]),
+    ]);
+  }
+
+  function artistTile(a, asked) {
+    const h = a.history || {};
+    const fav = state.favs.includes(a.name);
+    const moments = a.moments || [];
+    const open = !!state.open[a.name];
+    const badge = h.debut
+      ? el("span", { class: "badge debut", text: t("debut") })
+      : el("span", { class: "badge ok", text: t("times", { n: h.appearance_number }) });
+    const past = (h.previous_editions || []).length ? t("played", { years: h.previous_editions.join(", ") }) : null;
+    return el("div", { class: "artist" + (asked ? " asked" : "") }, [
+      el("div", { class: "top" }, [
+        avatar(a.name),
+        el("div", {}, [el("div", { class: "name", text: a.name }), el("div", { class: "sub" }, [badge, past ? " " + past : null])]),
+        el("button", { class: "fav" + (fav ? " on" : ""), title: t("favorite"), "aria-pressed": String(fav),
+          text: fav ? "♥" : "♡", onclick: () => toggleFav(a.name) }),
+      ]),
+      moments.length ? videoButton(moments[0]) : el("div", { class: "muted", text: t("noVideos") }),
+      open ? moments.slice(1).map(videoButton) : null,
+      moments.length > 1 ? el("button", { class: "link", style: "align-self:flex-start",
+        text: open ? t("lessVideos") : t("moreVideos", { n: moments.length - 1 }),
+        onclick: () => { state.open[a.name] = !open; render(); } }) : null,
+    ]);
+  }
+
+  function filtered(artists) {
+    if (state.filter === "debut") return artists.filter((a) => a.history && a.history.debut);
+    if (state.filter === "returning") return artists.filter((a) => a.history && !a.history.debut);
+    return artists;
+  }
+
+  function filterTabs() {
+    return el("div", { class: "tabs", style: "margin-bottom:10px" }, [["all", "all"], ["returning", "returning"], ["debut", "debuts"]]
+      .map(([k, label]) => el("button", { class: "tab" + (state.filter === k ? " on" : ""), text: t(label),
+        onclick: () => { state.filter = k; render(); } })));
+  }
+
+  function askedSection(d) {
+    const missing = d.not_announced || [];
+    const total = (d.announced_so_far || []).length;
+    return section(t("yourArtists"), [
+      d.artists.length ? el("div", { class: "grid" }, d.artists.map((a) => artistTile(a, true))) : null,
+      missing.map((m) => el("div", { class: "missing" }, [
+        el("div", {}, [el("b", { text: m.requested }), " ", el("span", { class: "badge warn", text: t("notAnnounced") })]),
+        el("div", { class: "row" }, (m.did_you_mean || []).map((name) =>
+          el("button", { class: "btn", text: t("didYouMean", { name }), onclick: () => pickSuggestion(m.requested, name) }))),
+      ])),
+      total > d.artists.length
+        ? el("div", { style: "margin-top:12px" }, [el("button", { class: "btn primary", text: t("fullLineup", { n: total }), onclick: showFullLineup })])
+        : null,
+    ]);
+  }
+
+  function lineupSection(d) {
+    const list = filtered(d.artists);
+    return section(t("lineup"), [
+      filterTabs(),
+      list.length ? el("div", { class: "grid" }, list.map((a) => artistTile(a, false))) : el("div", { class: "muted", text: t("nothing") }),
+    ]);
+  }
+
+  function replies(d) {
+    if (!state.favs.length) return null;
+    const festival = d.festival.name;
+    const names = state.favs.join(", ");
+    return section(null, [el("div", { class: "replies" }, [
+      el("button", { class: "btn primary", text: "🧳 " + t("planTrip"),
+        onclick: () => sendMessage(t("msgPlan", { festival, names })) }),
+      el("button", { class: "btn", text: "✨ " + t("similar", { name: state.favs[0] }),
+        onclick: () => sendMessage(t("msgSimilar", { festival, name: state.favs[0] })) }),
+    ])]);
+  }
+
+  function notes(d) {
+    const list = (d.notes || []).filter((n) => !/not_announced/.test(n));
+    return list.length ? section(null, [el("ul", { class: "notes" }, list.map((n) => el("li", { text: n })))]) : null;
+  }
+
+  function footer(d) {
+    const urls = d.source_urls || [];
+    return el("div", { class: "footer" }, [
+      el("span", { text: t("sources") + ": " }),
+      urls.map((u, i) => el("span", {}, [i ? " · " : "", el("button", {
+        class: "link", style: "font-size:12px", text: u.replace(/^https?:\/\/(www\.)?/, ""), onclick: () => openLink(u) })])),
+    ]);
+  }
+
+  // ---------- festival identity (festival.brand from the tool result) ----------
+  const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  function applyBrand(festival) {
+    const brand = (festival && festival.brand) || {};
+    const style = document.documentElement.style;
+    let any = false;
+    for (const [key, cssVar] of [["primary", "--brand"], ["secondary", "--brand2"], ["ink", "--ink"]]) {
+      if (HEX_COLOR.test(brand[key] || "")) { style.setProperty(cssVar, brand[key]); any = true; }
+    }
+    document.documentElement.classList.toggle("branded", any);
+  }
+
+  function render() {
+    const root = document.getElementById("root");
+    const d = state.data;
+    if (!d) {
+      if (state.error) root.replaceChildren(el("div", { class: "empty", text: String(state.error) }));
+      return;
+    }
+    applyBrand(d.festival);
+    const scrollY = window.scrollY;
+    root.replaceChildren(...[
+      hero(d),
+      d.not_announced ? askedSection(d) : lineupSection(d),
+      state.error ? section(null, [el("div", { class: "error", text: state.error })]) : null,
+      replies(d), notes(d), footer(d),
+    ].filter(Boolean));  // replaceChildren would print null as text
+    window.scrollTo(0, scrollY);
+    reportSize();
+  }
+
+  // ---------- sizing ----------
+  let lastHeight = 0;
+  function reportSize() {
+    // The content's own height: documentElement.scrollHeight never drops below the frame.
+    const height = Math.ceil(document.getElementById("wrap").getBoundingClientRect().height) + 2;
+    if (height === lastHeight) return;
+    lastHeight = height;
+    if (!openai) notify("ui/notifications/size-changed", { height });
+  }
+  if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.getElementById("wrap"));
+
+  // ---------- start ----------
+  setLanguage();
+  if (openai) {
+    if (openai.toolInput) state.args = Object.assign({}, openai.toolInput);
+    if (openai.widgetState && openai.widgetState.favs) state.favs = openai.widgetState.favs.slice();
+    if (openai.toolOutput) receiveResult(openai.toolOutput);
+    window.addEventListener("openai:set_globals", (e) => {
+      const g = (e.detail && e.detail.globals) || {};
+      if (g.toolOutput) receiveResult(g.toolOutput);
+      if (g.theme) applyHostContext(Object.assign(state.hostContext, { theme: g.theme }));
+    });
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

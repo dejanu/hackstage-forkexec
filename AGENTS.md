@@ -16,6 +16,7 @@ The whole application lives in `src/the_plug_mcp/server.py`. It exposes two tool
   3. Searches the festival's YouTube channel per artist with `yt-dlp` for short video "moments" (`_youtube_moments`).
   4. Caches the result in memory for 1 hour (`CACHE_TTL_SECONDS`), serving stale data if a refresh fails (`_get`).
   5. Logs an anonymous analytics event to `data/events.jsonl` (`_log`).
+  6. Shows an interactive lineup card in apps that support MCP Apps (see "The lineup card").
 - **`plan_trip`**, which gathers the facts for a fan's trip (official route from their city, festival buses, where to stay, typical weather, lineup picks) and lets the AI write the plan.
 
 Both tools share one in-memory cache (`_cache`, via `_cached`). Read each tool's section below before changing it.
@@ -69,6 +70,7 @@ src/the_plug_mcp/
   __init__.py        # re-exports `mcp`
   server.py          # all app logic, tool definition, and main()
   ui/trip_card.html  # interactive trip card shown with plan_trip (MCP Apps)
+  ui/lineup_card.html # interactive lineup card shown with get_lineup (MCP Apps)
 tests/
   test_server.py     # fastmcp.Client-based async tests, network and yt-dlp mocked
 data/
@@ -107,7 +109,7 @@ get_lineup(
 | `https://beach-please.ro/previous-editions` | Past appearances: a whole-word name match inside each year's section (`id="2022"` … `id="2026"`). |
 | `https://www.youtube.com/@BEACHPLEASEfestival/search?query=<artist>` | Video moments, fetched with `yt-dlp` (`extract_flat`). |
 
-Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` dict, keyed by `festival_id`.
+Festival config (name, dates, venue, URLs, past years, `brand` colours) lives in the `FESTIVALS` dict, keyed by `festival_id`. `festival.brand` is only in the response when the festival has one.
 
 ### Flow
 
@@ -132,7 +134,8 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 
 ```json
 {
-  "festival": {"id": "...", "name": "...", "dates": ["..."], "venue": "..."},
+  "festival": {"id": "...", "name": "...", "dates": ["..."], "venue": "...",
+               "brand": {"primary": "#d74fd8", "secondary": "#a3f04c", "ink": "#141414"}},
   "as_of": "ISO timestamp",
   "source_urls": ["..."],
   "artists": [{
@@ -162,6 +165,7 @@ When `artists` is passed, `artists` holds only the matches and these are added:
 - Pass `artists` whenever the fan names artists. For `not_announced` names, say "not announced so far", never "not playing", and mention a few names from `announced_so_far`. Ask about `did_you_mean` suggestions.
 - Point out returning artists and debuts. Share one moment link for artists the fan cares about.
 - Reply in the fan's language. Keep artist names and video titles unchanged.
+- The fan may also see the lineup card: answer what they asked, don't list every artist and video link again.
 
 ### Analytics (GDPR-safe)
 
@@ -243,7 +247,7 @@ Pages are reduced to the readable text of `<main>` (`_page_text`: no nav, header
 
 ```json
 {
-  "festival": {"id": "...", "name": "...", "dates": ["..."], "venue": "..."},
+  "festival": {"id": "...", "name": "...", "dates": ["..."], "venue": "...", "brand": {"primary": "...", "secondary": "...", "ink": "..."}},
   "as_of": "ISO timestamp",
   "trip": {"from_city": "Munich", "attending_days": [{"date": "2027-07-07", "weekday": "Wednesday", "festival_day": 1}], "all_days": true, "stay": "any"},
   "getting_there": {
@@ -301,7 +305,7 @@ One line per call: `{tool, festival_id, fan_country, fan_language, client, from_
 
 ### Wiring (`server.py`)
 
-- `trip_card()` serves `ui/trip_card.html` as the resource `TRIP_CARD_URI` (`ui://the-plug/trip-card-v1.html`, MIME `text/html;profile=mcp-app`).
+- `trip_card()` serves `ui/trip_card.html` as the resource `TRIP_CARD_URI` (`ui://the-plug/trip-card-v2.html`, MIME `text/html;profile=mcp-app`).
 - `plan_trip` points to it: `app=AppConfig(resource_uri=TRIP_CARD_URI)` sets `_meta.ui.resourceUri`. The `openai/*` meta keys are for ChatGPT versions that predate MCP Apps.
 - **Bump the version in `TRIP_CARD_URI` whenever the HTML changes**: hosts cache UI resources by URI.
 
@@ -314,6 +318,7 @@ One line per call: `{tool, festival_id, fan_country, fan_language, client, from_
   - Changing days or camping/hotel calls `tools/call` → `plan_trip` with new arguments, re-renders, and tells the AI with `ui/update-model-context` (always in English).
   - Quick-reply buttons send `ui/message`. Links use `ui/open-link`. Height changes send `ui/notifications/size-changed`. "Expand" sends `ui/request-display-mode`.
   - Falls back to ChatGPT's `window.openai` (`toolOutput`, `callTool`, `sendFollowUpMessage`, `openExternal`) when present.
+- Festival identity: `applyBrand()` reads `festival.brand` from the result (`primary`, `secondary`, `ink`, each `#rrggbb`, checked with a regex before use), sets `--brand`, `--brand2`, `--ink` and adds the `branded` class. Branded cards get a solid `primary` hero with a `secondary` triangle, heavy italic uppercase titles with an `ink` offset shadow, `secondary` primary buttons with an `ink` outline and hard shadow, and `secondary` heading underlines. Without `brand`, the neutral orange/pink gradient stays. Both cards share this block (same CSS and JS).
 - Labels are translated for en, ro, de, pl, ru, es (`STRINGS`), picked from `fan_language`, then the host locale. Dates use the browser's `Intl` formatting, so they work in any language. Page text from the festival site stays in English.
 - All fetched text is rendered with `textContent` (the `el()` helper), never `innerHTML`. A test checks this.
 
@@ -326,15 +331,41 @@ Serve a host page that iframes the card (`sandbox="allow-scripts"`) and answers 
 - Not yet tested inside ChatGPT and Claude themselves, only in a local host that follows the spec. Check card height, links and fullscreen there.
 - Packing-list ticks are kept only for the card's lifetime (ChatGPT: `widgetState`).
 
+## The lineup card (MCP Apps UI)
+
+`get_lineup` comes with an interactive card, built like the trip card (same protocol, host bridge, `el()` renderer, theme handling and languages). Other apps ignore it and get the same data.
+
+### Wiring (`server.py`)
+
+- `lineup_card()` serves `ui/lineup_card.html` as the resource `LINEUP_CARD_URI` (`ui://the-plug/lineup-card-v2.html`).
+- `get_lineup` points to it with `app=AppConfig(resource_uri=LINEUP_CARD_URI)` plus the `openai/*` meta keys.
+- **Bump the version in `LINEUP_CARD_URI` whenever the HTML changes.**
+
+### What the fan sees and can do
+
+- Hero: festival name, "N artists announced · more to come" (from `announced_so_far` when filtered), dates, venue, countdown.
+- One tile per artist: initials avatar in the festival colours (no images: the CSP would block YouTube thumbnails), a "Debut" or "N× at the festival" badge, past years, a Watch button for the top moment with its view count, and the other moments behind "More videos".
+- Full lineup: All / Returning / Debuts filter.
+- When `artists` was passed: the fan's artists first (highlighted); each `not_announced` name with "Did you mean …?" buttons, which call `get_lineup` again with the corrected name; and "See the full lineup", which calls it without `artists`. Both tell the AI via `ui/update-model-context`.
+- ♥ favourites (the asked-about artists start as favourites). Changes are sent to the AI with `ui/update-model-context` (ChatGPT: `widgetState`).
+- With favourites, quick replies send `ui/message`: "Plan my trip for these" (leads the AI to `plan_trip`) and "Similar to X?".
+- Links only open `https://` URLs.
+
+### Known limitations
+
+- Not yet tested inside ChatGPT and Claude themselves.
+- Calls made from the card (suggestions, full lineup) are logged as `get_lineup` events like any other call.
+- The host bridge is a copy of the trip card's. Fix bugs in both, or move it to a shared file inlined by the server.
+
 ## Conventions and constraints
 
-- **Adding a festival:** add an entry to `FESTIVALS` in `server.py`. Note that the scrapers are written for `beach-please.ro` HTML (the `/images/lineup/<slug>-<year>.*` image naming and `id="<year>"` anchors). A new festival will likely need its own selectors or a generalized parser.
+- **Adding a festival:** add an entry to `FESTIVALS` in `server.py`, with `brand` colours taken from the festival's logo so the cards match its identity. Note that the scrapers are written for `beach-please.ro` HTML (the `/images/lineup/<slug>-<year>.*` image naming and `id="<year>"` anchors). A new festival will likely need its own selectors or a generalized parser.
 - **Tool docstrings are part of the prompt.** The `get_lineup` docstring tells the LLM how to answer (point out returning artists, reply in the fan's language, keep names unchanged, don't guess country from language). Treat edits to it as behavior changes, not just docs. Keep the "Instructions to the LLM" list above in sync with the docstring.
 - **Analytics stay anonymous.** `_log` must not record user IDs, IPs, or precise timestamps. It rounds to the hour. Don't add fields that identify a fan.
 - **Fan-supplied parameters:** `fan_country` should only be set when the fan stated it. Never infer it from language.
 - **Don't hit live services in tests.** `_fetch`, `_fetch_json`, `_post_json`, `_osm_get`, `_youtube_moments`, and `_build` make real HTTP and `yt-dlp` calls. The test fixture refuses them all and removes `GOOGLE_MAPS_API_KEY`. Mock them (for example `httpx`, `YoutubeDL`, or the `_build` / `_get` functions) and clear `_cache` between tests.
 - **Mind the cache.** `_cache` is a module-level dict shared by both tools (keys: `<festival_id>`, `artists:`, `page:`, `routes:`, `weather:`, `geo:`, `dir:`). It persists across calls within a process, so tests reset it.
-- **Log path.** `LOG_FILE` defaults to `<repo>/data/events.jsonl`, resolved from `server.py`'s location, so the working directory doesn't matter. Override with `THE_PLUG_LOG_FILE`.
+- **Log path.** `LOG_FILE` defaults to `<repo>/data/events.jsonl`, resolved from `server.py`'s location, so the working directory doesn't matter. Override with `THE_PLUG_LOG_FILE`. Analytics never break a tool call: if `LOG_FILE` can't be written (read-only filesystem, e.g. Prefect Horizon's `/app`), `_log` falls back to `FALLBACK_LOG_FILE` (`<tmp>/the-plug/events.jsonl`, lost on restart), and failing that writes `the-plug analytics {json}` to stderr (never stdout: it would break the stdio transport). On a read-only host, set `THE_PLUG_LOG_FILE` to a writable, persistent path if you need the events.
 - Ruff: `line-length = 100`, `target-version = "py311"`.
 - Keep the server in a single module until there is a clear reason to split it. The current design is intentionally small.
 

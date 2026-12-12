@@ -3,6 +3,7 @@
 Tools:
 - get_lineup: official lineup, each artist's history at the festival, and short
   video moments from the festival's YouTube channel.
+  In ChatGPT and Claude it also shows an interactive lineup card (ui/lineup_card.html).
 - plan_trip: the facts a fan needs to plan the trip (official route from their city,
   festival buses, where to stay, typical weather, lineup picks); the AI writes the plan.
   In ChatGPT and Claude it also shows an interactive trip card (MCP Apps, ui/trip_card.html).
@@ -15,6 +16,8 @@ import json
 import math
 import os
 import re
+import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -45,6 +48,8 @@ FESTIVALS = {
         "history_url": "https://beach-please.ro/previous-editions",
         "past_years": [2022, 2023, 2024, 2025, 2026],
         "youtube_channel": "https://www.youtube.com/@BEACHPLEASEfestival",
+        # Visual identity for the cards (hex colors): logo background, triangle, lettering shadow.
+        "brand": {"primary": "#d74fd8", "secondary": "#a3f04c", "ink": "#141414"},
         # Trip planning
         "latitude": 43.95,
         "longitude": 28.64,
@@ -83,12 +88,16 @@ MIN_PARTIAL_MATCH_LEN = 4  # "Lil" or "Ken" alone are too ambiguous to auto-matc
 
 # Interactive trip card (MCP Apps). Bump the version in the URI when the HTML changes:
 # hosts cache UI resources by URI.
-TRIP_CARD_URI = "ui://the-plug/trip-card-v1.html"
+TRIP_CARD_URI = "ui://the-plug/trip-card-v2.html"
 TRIP_CARD_FILE = Path(__file__).parent / "ui" / "trip_card.html"
+LINEUP_CARD_URI = "ui://the-plug/lineup-card-v2.html"
+LINEUP_CARD_FILE = Path(__file__).parent / "ui" / "lineup_card.html"
 # Repo root (src/the_plug_mcp/server.py -> parents[2]), so the log lands in the same
 # place whatever directory the server is started from. Override with THE_PLUG_LOG_FILE.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOG_FILE = Path(os.getenv("THE_PLUG_LOG_FILE") or REPO_ROOT / "data" / "events.jsonl")
+# Used when LOG_FILE can't be written (read-only hosts such as Prefect Horizon). Not persistent.
+FALLBACK_LOG_FILE = Path(tempfile.gettempdir()) / "the-plug" / "events.jsonl"
 HEADERS = {"User-Agent": "Mozilla/5.0 (ThePlug hackathon demo)"}
 
 _cache: dict[str, tuple[float, Any]] = {}
@@ -359,7 +368,10 @@ def _build(festival_id: str) -> dict:
 
 def _festival_summary(festival_id: str) -> dict:
     f = FESTIVALS[festival_id]
-    return {"id": festival_id, "name": f["name"], "dates": f["dates"], "venue": f["venue"]}
+    summary = {"id": festival_id, "name": f["name"], "dates": f["dates"], "venue": f["venue"]}
+    if f.get("brand"):
+        summary["brand"] = f["brand"]
+    return summary
 
 
 def _get(festival_id: str) -> dict:
@@ -381,11 +393,23 @@ def _get(festival_id: str) -> dict:
 
 
 def _log(event: dict) -> None:
-    """Anonymous analytics: no user IDs, no IPs, timestamp rounded to the hour."""
-    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    """Anonymous analytics: no user IDs, no IPs, timestamp rounded to the hour.
+
+    Analytics must never break a tool call: if LOG_FILE can't be written (read-only
+    filesystem), use FALLBACK_LOG_FILE, and failing that, the server log (stderr; stdout
+    would corrupt the stdio transport).
+    """
     event["hour"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:00Z")
-    with LOG_FILE.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+    line = json.dumps(event, ensure_ascii=False)
+    for path in (LOG_FILE, FALLBACK_LOG_FILE):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            return
+        except OSError:
+            continue
+    print(f"the-plug analytics {line}", file=sys.stderr, flush=True)
 
 
 def _client_name(ctx: Context | None) -> str | None:
@@ -896,7 +920,27 @@ def _safe(label: str, fn: Callable[[], Any], notes: list[str]) -> Any:
 
 # ---------- the tools ----------
 
-@mcp.tool
+@mcp.resource(
+    LINEUP_CARD_URI,
+    name="lineup_card",
+    description="Interactive lineup card for get_lineup results.",
+    app=AppConfig(prefers_border=False),
+)
+def lineup_card() -> str:
+    """The card is one self-contained HTML file: no external scripts, styles or fonts."""
+    return LINEUP_CARD_FILE.read_text(encoding="utf-8")
+
+
+@mcp.tool(
+    app=AppConfig(resource_uri=LINEUP_CARD_URI),
+    meta={
+        # ChatGPT Apps SDK keys, for ChatGPT versions that predate MCP Apps.
+        "openai/outputTemplate": LINEUP_CARD_URI,
+        "openai/widgetAccessible": True,
+        "openai/toolInvocation/invoking": "Checking the lineup…",
+        "openai/toolInvocation/invoked": "Lineup ready",
+    },
+)
 def get_lineup(
     festival_id: str = "beach-please-2027",
     artists: list[str] | str | None = None,
@@ -921,6 +965,9 @@ def get_lineup(
     When answering: point out returning artists (e.g. "4th time at the festival")
     and debuts, and share one moment link for artists the fan cares about.
     Reply in the fan's language; keep artist names and video titles unchanged.
+    In apps that show it, the fan also gets an interactive lineup card with every
+    artist, badge and video, where they can mark favourites. Keep your answer to
+    what the fan asked; don't list every artist and video link again.
 
     fan_language: ISO 639-1 code of the language the fan is writing in (e.g. "pl").
     fan_country: ISO 3166 code, only if the fan stated it (e.g. "flying from

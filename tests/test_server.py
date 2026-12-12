@@ -52,6 +52,7 @@ def isolated_server(tmp_path, monkeypatch):
     server._cache.clear()
     log_file = tmp_path / "events.jsonl"
     monkeypatch.setattr(server, "LOG_FILE", log_file)
+    monkeypatch.setattr(server, "FALLBACK_LOG_FILE", tmp_path / "fallback" / "events.jsonl")
     monkeypatch.setattr(server, "_fetch", _refuse_fetch)
     monkeypatch.setattr(server, "_youtube_moments", lambda channel_url, artist: [])
     monkeypatch.setattr(server, "_fetch_json", _refuse_fetch)
@@ -118,6 +119,7 @@ async def test_get_lineup_builds_artists_history_and_moments(monkeypatch) -> Non
         "name": festival["name"],
         "dates": festival["dates"],
         "venue": festival["venue"],
+        "brand": festival["brand"],
     }
     assert data["source_urls"] == [
         festival["lineup_url"],
@@ -879,7 +881,7 @@ async def test_plan_trip_shows_the_trip_card() -> None:
     meta = tools["plan_trip"].meta
     assert meta["ui"] == {"resourceUri": server.TRIP_CARD_URI}
     assert meta["openai/outputTemplate"] == server.TRIP_CARD_URI
-    assert "ui" not in (tools["get_lineup"].meta or {})
+    assert tools["get_lineup"].meta["ui"] == {"resourceUri": server.LINEUP_CARD_URI}
 
 
 async def test_trip_card_is_a_self_contained_mcp_app() -> None:
@@ -907,3 +909,92 @@ async def test_plan_trip_result_has_structured_content_for_the_card(monkeypatch)
 
     assert result.structured_content["trip"]["from_city"] == "Munich"
     assert result.structured_content["getting_there"]["match"] == "city"
+
+
+# ---------- lineup card (MCP Apps UI) ----------
+
+async def test_get_lineup_shows_the_lineup_card() -> None:
+    async with Client(mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    meta = tools["get_lineup"].meta
+    assert meta["ui"] == {"resourceUri": server.LINEUP_CARD_URI}
+    assert meta["openai/outputTemplate"] == server.LINEUP_CARD_URI
+
+
+async def test_lineup_card_is_a_self_contained_mcp_app() -> None:
+    async with Client(mcp) as client:
+        contents = await client.read_resource(server.LINEUP_CARD_URI)
+
+    card = contents[0]
+    assert card.mime_type == "text/html;profile=mcp-app"
+    html = card.text
+    # Speaks the MCP Apps protocol and reloads through get_lineup itself.
+    for marker in ("ui/initialize", "ui/notifications/tool-result", '"tools/call"', '"get_lineup"',
+                   "ui/message", "ui/open-link", "ui/update-model-context",
+                   "ui/notifications/size-changed"):
+        assert marker in html, marker
+    # No external scripts, styles, fonts or images (the host's CSP would block them).
+    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|<img|@import|url\(https?:", html)
+    # Artist names and video titles are rendered as text, never parsed as HTML.
+    assert "innerHTML" not in html
+
+
+async def test_get_lineup_result_has_structured_content_for_the_card(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_lineup", {"artists": ["Yeat", "Travis Scott"]})
+
+    content = result.structured_content
+    assert [a["name"] for a in content["artists"]] == ["Yeat"]
+    assert content["announced_so_far"] == ["Yeat", "A$AP Rocky", "Che"]
+    assert content["not_announced"][0]["requested"] == "Travis Scott"
+
+
+async def test_cards_take_the_festival_brand_from_the_result() -> None:
+    brand = FESTIVALS[FESTIVAL_ID]["brand"]
+    assert all(re.fullmatch(r"#[0-9a-f]{6}", brand[k]) for k in ("primary", "secondary", "ink"))
+    async with Client(mcp) as client:
+        for uri in (server.TRIP_CARD_URI, server.LINEUP_CARD_URI):
+            html = (await client.read_resource(uri))[0].text
+            # Colours come from festival.brand, checked as hex before they reach CSS.
+            assert "function applyBrand(festival)" in html, uri
+            assert "HEX_COLOR.test(" in html, uri
+
+
+def test_festival_without_brand_has_no_brand_key(monkeypatch) -> None:
+    festival = {k: v for k, v in FESTIVALS[FESTIVAL_ID].items() if k != "brand"}
+    monkeypatch.setitem(FESTIVALS, "no-brand-fest", festival)
+    assert "brand" not in server._festival_summary("no-brand-fest")
+
+
+# ---------- analytics on read-only hosts ----------
+
+async def test_tools_work_when_the_log_file_is_read_only(monkeypatch, tmp_path) -> None:
+    _install_sources(monkeypatch)
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")  # a file where the log directory should be: mkdir fails (OSError)
+    monkeypatch.setattr(server, "LOG_FILE", blocker / "events.jsonl")
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_lineup", {"artists": ["Yeat"]})
+
+    assert [a["name"] for a in result.data["artists"]] == ["Yeat"]
+    event = json.loads(server.FALLBACK_LOG_FILE.read_text(encoding="utf-8").strip())
+    assert event["artists_found"] == ["Yeat"]
+
+
+async def test_analytics_go_to_stderr_when_no_file_is_writable(monkeypatch, tmp_path, capsys) -> None:
+    _install_sources(monkeypatch)
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    monkeypatch.setattr(server, "LOG_FILE", blocker / "events.jsonl")
+    monkeypatch.setattr(server, "FALLBACK_LOG_FILE", blocker / "fallback.jsonl")
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_lineup", {})
+
+    assert not result.is_error
+    err = capsys.readouterr().err
+    assert "the-plug analytics" in err and '"tool": "get_lineup"' in err
