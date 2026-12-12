@@ -68,6 +68,7 @@ npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0
 src/the_plug_mcp/
   __init__.py        # re-exports `mcp`
   server.py          # all app logic, tool definition, and main()
+  ui/trip_card.html  # interactive trip card shown with plan_trip (MCP Apps)
 tests/
   test_server.py     # fastmcp.Client-based async tests, network and yt-dlp mocked
 data/
@@ -293,6 +294,37 @@ One line per call: `{tool, festival_id, fan_country, fan_language, client, from_
 - Directions start from the city centre the map returns, so the first leg (city bus/metro to the station) is approximate.
 - Without `GOOGLE_MAPS_API_KEY` there's no public transport, and the OpenStreetMap demo servers are rate-limited: fine for a demo, not for production.
 - `where_to_stay` only has what the page renders without JavaScript (the Costinești tab of the hotel list).
+
+## The trip card (MCP Apps UI)
+
+`plan_trip` comes with an interactive card that ChatGPT and Claude show under the AI's answer. It uses the MCP Apps extension (`io.modelcontextprotocol/ui`, protocol `2026-01-26`). Other apps ignore it and get the same data.
+
+### Wiring (`server.py`)
+
+- `trip_card()` serves `ui/trip_card.html` as the resource `TRIP_CARD_URI` (`ui://the-plug/trip-card-v1.html`, MIME `text/html;profile=mcp-app`).
+- `plan_trip` points to it: `app=AppConfig(resource_uri=TRIP_CARD_URI)` sets `_meta.ui.resourceUri`. The `openai/*` meta keys are for ChatGPT versions that predate MCP Apps.
+- **Bump the version in `TRIP_CARD_URI` whenever the HTML changes**: hosts cache UI resources by URI.
+
+### How the card works (`ui/trip_card.html`)
+
+- One self-contained file: no external scripts, styles, fonts or images, because the host's iframe sandbox and CSP would block them. Keep it that way, or declare the domains in `AppConfig(csp=...)` on the resource.
+- Protocol (JSON-RPC over `postMessage` to `window.parent`):
+  - Sends `ui/initialize`, then `ui/notifications/initialized`. Gets theme, locale and style variables from `hostContext`.
+  - Receives `ui/notifications/tool-input` (arguments) and `ui/notifications/tool-result` (renders `structuredContent`).
+  - Changing days or camping/hotel calls `tools/call` → `plan_trip` with new arguments, re-renders, and tells the AI with `ui/update-model-context` (always in English).
+  - Quick-reply buttons send `ui/message`. Links use `ui/open-link`. Height changes send `ui/notifications/size-changed`. "Expand" sends `ui/request-display-mode`.
+  - Falls back to ChatGPT's `window.openai` (`toolOutput`, `callTool`, `sendFollowUpMessage`, `openExternal`) when present.
+- Labels are translated for en, ro, de, pl, ru, es (`STRINGS`), picked from `fan_language`, then the host locale. Dates use the browser's `Intl` formatting, so they work in any language. Page text from the festival site stays in English.
+- All fetched text is rendered with `textContent` (the `el()` helper), never `innerHTML`. A test checks this.
+
+### Previewing without ChatGPT
+
+Serve a host page that iframes the card (`sandbox="allow-scripts"`) and answers the protocol messages above, with `tools/call` going to `fastmcp.Client(mcp).call_tool`. FastMCP also has `fastmcp dev apps`, but it needs `fastmcp[apps]`.
+
+### Known limitations
+
+- Not yet tested inside ChatGPT and Claude themselves, only in a local host that follows the spec. Check card height, links and fullscreen there.
+- Packing-list ticks are kept only for the card's lifetime (ChatGPT: `widgetState`).
 
 ## Conventions and constraints
 

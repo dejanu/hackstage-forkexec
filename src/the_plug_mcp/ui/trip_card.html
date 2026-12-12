@@ -1,0 +1,752 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip plan</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #ffffff);
+    --bg2: var(--color-background-secondary, #f6f4f1);
+    --text: var(--color-text-primary, #1d1b19);
+    --text2: var(--color-text-secondary, #6b645d);
+    --border: var(--color-border-secondary, #e7e2dc);
+    --accent: #ff5a36;
+    --accent2: #ff2d87;
+    --ok: #1f9d55;
+    --wait: #b7791f;
+    --radius: var(--border-radius-lg, 14px);
+    --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  }
+  .dark {
+    --bg: var(--color-background-primary, #1e1d1c);
+    --bg2: var(--color-background-secondary, #2a2826);
+    --text: var(--color-text-primary, #f4f1ed);
+    --text2: var(--color-text-secondary, #b3aca4);
+    --border: var(--color-border-secondary, #3a3734);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font: 14px/1.45 var(--font); color: var(--text); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .hero {
+    position: relative; padding: 18px 18px 16px; color: #fff;
+    background: linear-gradient(120deg, #ff8a00 0%, #ff2d87 55%, #7b2ff7 100%);
+  }
+  .hero .festival { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+  .hero .route { font-size: 21px; font-weight: 700; margin: 4px 0 2px; }
+  .hero .dates { font-size: 13px; opacity: .95; }
+  .hero .countdown {
+    position: absolute; top: 14px; right: 14px; background: rgba(255,255,255,.22);
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .expand { position: absolute; bottom: 12px; right: 14px; background: none; border: 0; color: #fff; opacity: .85; font-size: 12px; }
+  .section { padding: 14px 18px; border-top: 1px solid var(--border); }
+  .section:first-of-type { border-top: 0; }
+  h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); font-weight: 600; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .controls { display: grid; gap: 10px; }
+  .label { font-size: 12px; color: var(--text2); min-width: 92px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--bg2); border-radius: 999px; padding: 5px 11px; font-size: 13px;
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .seg button { border: 0; background: var(--bg2); padding: 5px 12px; font-size: 13px; }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tab { border: 0; background: none; padding: 5px 10px; border-radius: 8px; color: var(--text2); font-weight: 600; }
+  .tab.on { background: var(--bg2); color: var(--text); }
+  .muted { color: var(--text2); font-size: 13px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg2); color: var(--text2); }
+  .badge.warn { background: rgba(183,121,31,.14); color: var(--wait); }
+  .badge.ok { background: rgba(31,157,85,.14); color: var(--ok); }
+  .option { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+  .option .head { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+  .legs { list-style: none; margin: 0; padding: 0; }
+  .leg { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; padding: 4px 0; align-items: start; }
+  .leg .icon { font-size: 16px; text-align: center; }
+  .leg .where { font-size: 13px; }
+  .leg .meta { font-size: 12px; color: var(--text2); }
+  .leg .time { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
+  .big { font-size: 22px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+  .stat { background: var(--bg2); border-radius: 12px; padding: 8px 10px; }
+  .stat .v { font-size: 18px; font-weight: 700; }
+  .stat .k { font-size: 12px; color: var(--text2); }
+  .text { font-size: 13px; white-space: pre-line; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent2); font-weight: 600; font-size: 13px; }
+  .btn { border: 1px solid var(--border); background: var(--bg2); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .stay { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+  .stay b { display: block; margin-bottom: 2px; }
+  .check { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .check.done span { text-decoration: line-through; color: var(--text2); }
+  .artists .chip { cursor: default; }
+  .chip.playing { border-color: rgba(31,157,85,.5); }
+  .chip.waiting { border-color: rgba(183,121,31,.5); }
+  .replies { display: flex; gap: 8px; flex-wrap: wrap; }
+  .footer { padding: 10px 18px 14px; font-size: 12px; color: var(--text2); border-top: 1px solid var(--border); }
+  .updating { position: absolute; inset: 0; background: rgba(0,0,0,.12); display: none; align-items: center; justify-content: center; z-index: 2; }
+  .updating span { background: var(--bg); color: var(--text); padding: 8px 14px; border-radius: 999px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  .busy .updating { display: flex; }
+  .wrap { position: relative; }
+  .error { color: #c53030; font-size: 13px; margin-top: 6px; }
+  .empty { padding: 24px 18px; color: var(--text2); text-align: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="card" id="root"><div class="empty" id="loading">Planning your trip…</div></div>
+  <div class="updating"><span id="updating-text">Updating…</span></div>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- strings (fan's language; English fallback) ----------
+  const STRINGS = {
+    en: {
+      loading: "Planning your trip…", updating: "Updating your plan…", daysToGo: "{n} days to go", today: "It's festival time!",
+      yourDays: "Your days", sleep: "Sleeping", camping: "Camping", hotel: "Hotel", both: "Both",
+      gettingThere: "Getting there", official: "Official route", transit: "Train & bus", car: "Car",
+      nearby: "Starting from the nearest official route: {city} ({km} km away)",
+      countryOnly: "No official route page for your city; here is the route for {country}.",
+      noRoute: "No official route for your city yet.",
+      sample: "Sample from the current timetable – times will change", realTimetable: "Timetable for {date}",
+      maps: "Open in Google Maps", readMore: "Show more", readLess: "Show less", openPage: "Open official page",
+      buses: "Festival buses", stay: "Where to stay", weather: "Weather", typical: "Typical for these dates, not a forecast",
+      day: "Day", night: "Night", rain: "Rainy days", packing: "Packing list",
+      artists: "Your artists", playing: "Playing", notAnnounced: "Not announced yet", lineup: "Lineup so far",
+      debut: "Debut", returning: "{n}× at the festival", stops: "{n} stops", stop1: "1 stop",
+      cheaper: "Make it cheaper", beachDay: "Add a beach day", home: "Plan my trip home", more: "What else is there to do in Costinești?",
+      msgCheaper: "Can you make my Beach, Please! trip cheaper?", msgBeach: "Add a beach day to my plan.",
+      msgHome: "Plan my trip home after the festival.", msgMore: "What else is there to do in Costinești besides the festival?",
+      sources: "Sources", expand: "Expand", error: "Couldn't update the plan. Try again.",
+      changed: "The fan changed the trip plan in the card: {days}, sleeping: {stay}. The card now shows the updated plan.",
+      pack: { sunscreen: "Sunscreen SPF 50", hat: "Cap & sunglasses", swim: "Swimsuit & towel", layer: "Light layer for the night",
+        rain: "Light rain jacket", water: "Refillable water bottle", power: "Power bank", plugs: "Earplugs", id: "ID or passport",
+        ticket: "Festival ticket (in the app)", tent: "Sleeping bag & headlamp" },
+    },
+    ro: {
+      loading: "Îți planific călătoria…", updating: "Actualizez planul…", daysToGo: "{n} zile până la festival", today: "E festival!",
+      yourDays: "Zilele tale", sleep: "Cazare", camping: "Camping", hotel: "Hotel", both: "Ambele",
+      gettingThere: "Cum ajungi", official: "Ruta oficială", transit: "Tren și autobuz", car: "Mașină",
+      nearby: "Pornești de pe cea mai apropiată rută oficială: {city} (la {km} km)",
+      countryOnly: "Nu există o rută oficială pentru orașul tău; iată ruta pentru {country}.",
+      noRoute: "Încă nu există o rută oficială pentru orașul tău.",
+      sample: "Exemplu din mersul trenurilor actual – orele se vor schimba", realTimetable: "Mersul pentru {date}",
+      maps: "Deschide în Google Maps", readMore: "Mai mult", readLess: "Mai puțin", openPage: "Pagina oficială",
+      buses: "Autobuzele festivalului", stay: "Unde dormi", weather: "Vremea", typical: "Tipică pentru aceste date, nu o prognoză",
+      day: "Ziua", night: "Noaptea", rain: "Zile cu ploaie", packing: "Ce să iei",
+      artists: "Artiștii tăi", playing: "Cântă", notAnnounced: "Încă neanunțat", lineup: "Line-up până acum",
+      debut: "Debut", returning: "a {n}-a oară la festival", stops: "{n} opriri", stop1: "o oprire",
+      cheaper: "Mai ieftin", beachDay: "Adaugă o zi de plajă", home: "Drumul spre casă", more: "Ce mai pot face în Costinești?",
+      msgCheaper: "Poți să-mi faci călătoria la Beach, Please! mai ieftină?", msgBeach: "Adaugă o zi de plajă în planul meu.",
+      msgHome: "Planifică-mi drumul spre casă după festival.", msgMore: "Ce altceva pot face în Costinești în afară de festival?",
+      sources: "Surse", expand: "Mărește", error: "Nu am putut actualiza planul. Încearcă din nou.",
+      pack: { sunscreen: "Cremă de soare SPF 50", hat: "Șapcă și ochelari de soare", swim: "Costum de baie și prosop", layer: "Un strat subțire pentru noapte",
+        rain: "Geacă ușoară de ploaie", water: "Sticlă de apă reutilizabilă", power: "Baterie externă", plugs: "Dopuri de urechi", id: "Buletin sau pașaport",
+        ticket: "Biletul de festival (în aplicație)", tent: "Sac de dormit și lanternă frontală" },
+    },
+    de: {
+      loading: "Deine Reise wird geplant…", updating: "Plan wird aktualisiert…", daysToGo: "Noch {n} Tage", today: "Festivalzeit!",
+      yourDays: "Deine Tage", sleep: "Übernachtung", camping: "Camping", hotel: "Hotel", both: "Beides",
+      gettingThere: "Anreise", official: "Offizielle Route", transit: "Zug & Bus", car: "Auto",
+      nearby: "Start über die nächste offizielle Route: {city} ({km} km entfernt)",
+      countryOnly: "Keine offizielle Route für deine Stadt; hier die Route für {country}.",
+      noRoute: "Noch keine offizielle Route für deine Stadt.",
+      sample: "Beispiel aus dem aktuellen Fahrplan – Zeiten ändern sich noch", realTimetable: "Fahrplan für {date}",
+      maps: "In Google Maps öffnen", readMore: "Mehr", readLess: "Weniger", openPage: "Offizielle Seite",
+      buses: "Festivalbusse", stay: "Übernachten", weather: "Wetter", typical: "Typisch für diese Tage, keine Vorhersage",
+      day: "Tag", night: "Nacht", rain: "Regentage", packing: "Packliste",
+      artists: "Deine Artists", playing: "Spielt", notAnnounced: "Noch nicht angekündigt", lineup: "Bisheriges Line-up",
+      debut: "Debüt", returning: "{n}× beim Festival", stops: "{n} Halte", stop1: "1 Halt",
+      cheaper: "Günstiger", beachDay: "Strandtag einplanen", home: "Rückreise planen", more: "Was kann man in Costinești noch machen?",
+      msgCheaper: "Kannst du meine Reise zu Beach, Please! günstiger machen?", msgBeach: "Plane einen Strandtag ein.",
+      msgHome: "Plane meine Rückreise nach dem Festival.", msgMore: "Was kann man in Costinești außer dem Festival noch machen?",
+      sources: "Quellen", expand: "Vergrößern", error: "Plan konnte nicht aktualisiert werden. Bitte erneut versuchen.",
+      pack: { sunscreen: "Sonnencreme LSF 50", hat: "Cap & Sonnenbrille", swim: "Badesachen & Handtuch", layer: "Leichte Jacke für die Nacht",
+        rain: "Leichte Regenjacke", water: "Nachfüllbare Wasserflasche", power: "Powerbank", plugs: "Ohrstöpsel", id: "Ausweis oder Reisepass",
+        ticket: "Festivalticket (in der App)", tent: "Schlafsack & Stirnlampe" },
+    },
+    pl: {
+      loading: "Planuję twoją podróż…", updating: "Aktualizuję plan…", daysToGo: "{n} dni do festiwalu", today: "Czas na festiwal!",
+      yourDays: "Twoje dni", sleep: "Nocleg", camping: "Camping", hotel: "Hotel", both: "Oba",
+      gettingThere: "Dojazd", official: "Oficjalna trasa", transit: "Pociąg i autobus", car: "Samochód",
+      nearby: "Start z najbliższej oficjalnej trasy: {city} ({km} km stąd)",
+      countryOnly: "Brak oficjalnej trasy dla twojego miasta; oto trasa dla: {country}.",
+      noRoute: "Nie ma jeszcze oficjalnej trasy dla twojego miasta.",
+      sample: "Przykład z obecnego rozkładu – godziny się zmienią", realTimetable: "Rozkład na {date}",
+      maps: "Otwórz w Google Maps", readMore: "Więcej", readLess: "Mniej", openPage: "Oficjalna strona",
+      buses: "Autobusy festiwalowe", stay: "Gdzie spać", weather: "Pogoda", typical: "Typowa dla tych dni, nie prognoza",
+      day: "Dzień", night: "Noc", rain: "Dni z deszczem", packing: "Lista rzeczy",
+      artists: "Twoi artyści", playing: "Gra", notAnnounced: "Jeszcze nie ogłoszony", lineup: "Dotychczasowy line-up",
+      debut: "Debiut", returning: "{n}× na festiwalu", stops: "{n} przystanków", stop1: "1 przystanek",
+      cheaper: "Taniej", beachDay: "Dodaj dzień na plaży", home: "Powrót do domu", more: "Co jeszcze robić w Costinești?",
+      msgCheaper: "Czy możesz zrobić moją podróż na Beach, Please! tańszą?", msgBeach: "Dodaj dzień na plaży do mojego planu.",
+      msgHome: "Zaplanuj mój powrót do domu po festiwalu.", msgMore: "Co jeszcze można robić w Costinești poza festiwalem?",
+      sources: "Źródła", expand: "Powiększ", error: "Nie udało się zaktualizować planu. Spróbuj ponownie.",
+      pack: { sunscreen: "Krem z filtrem SPF 50", hat: "Czapka i okulary", swim: "Strój kąpielowy i ręcznik", layer: "Lekka bluza na noc",
+        rain: "Lekka kurtka przeciwdeszczowa", water: "Butelka na wodę", power: "Powerbank", plugs: "Zatyczki do uszu", id: "Dowód lub paszport",
+        ticket: "Bilet na festiwal (w aplikacji)", tent: "Śpiwór i czołówka" },
+    },
+    ru: {
+      loading: "Планирую поездку…", updating: "Обновляю план…", daysToGo: "До фестиваля {n} дн.", today: "Фестиваль уже идёт!",
+      yourDays: "Ваши дни", sleep: "Ночлег", camping: "Кемпинг", hotel: "Отель", both: "Оба",
+      gettingThere: "Как добраться", official: "Официальный маршрут", transit: "Поезд и автобус", car: "Машина",
+      nearby: "Старт с ближайшего официального маршрута: {city} ({km} км)",
+      countryOnly: "Для вашего города нет официального маршрута; вот маршрут для страны: {country}.",
+      noRoute: "Для вашего города пока нет официального маршрута.",
+      sample: "Пример по текущему расписанию – время изменится", realTimetable: "Расписание на {date}",
+      maps: "Открыть в Google Maps", readMore: "Ещё", readLess: "Свернуть", openPage: "Официальная страница",
+      buses: "Автобусы фестиваля", stay: "Где жить", weather: "Погода", typical: "Типичная для этих дат, не прогноз",
+      day: "День", night: "Ночь", rain: "Дождливые дни", packing: "Что взять",
+      artists: "Ваши артисты", playing: "Выступает", notAnnounced: "Пока не объявлен", lineup: "Лайнап на сегодня",
+      debut: "Дебют", returning: "{n}-й раз на фестивале", stops: "{n} ост.", stop1: "1 ост.",
+      cheaper: "Подешевле", beachDay: "Добавить день на пляже", home: "Дорога домой", more: "Что ещё делать в Костинешть?",
+      msgCheaper: "Можно сделать мою поездку на Beach, Please! дешевле?", msgBeach: "Добавь в план день на пляже.",
+      msgHome: "Спланируй мою дорогу домой после фестиваля.", msgMore: "Чем ещё заняться в Костинешть, кроме фестиваля?",
+      sources: "Источники", expand: "Развернуть", error: "Не удалось обновить план. Попробуйте ещё раз.",
+      pack: { sunscreen: "Солнцезащитный крем SPF 50", hat: "Кепка и очки", swim: "Купальник и полотенце", layer: "Лёгкая кофта на ночь",
+        rain: "Лёгкий дождевик", water: "Многоразовая бутылка", power: "Пауэрбанк", plugs: "Беруши", id: "Паспорт",
+        ticket: "Билет на фестиваль (в приложении)", tent: "Спальник и налобный фонарь" },
+    },
+    es: {
+      loading: "Planeando tu viaje…", updating: "Actualizando tu plan…", daysToGo: "Faltan {n} días", today: "¡Es el festival!",
+      yourDays: "Tus días", sleep: "Dónde duermes", camping: "Camping", hotel: "Hotel", both: "Ambos",
+      gettingThere: "Cómo llegar", official: "Ruta oficial", transit: "Tren y bus", car: "Coche",
+      nearby: "Sales desde la ruta oficial más cercana: {city} (a {km} km)",
+      countryOnly: "No hay ruta oficial para tu ciudad; aquí está la de {country}.",
+      noRoute: "Aún no hay ruta oficial para tu ciudad.",
+      sample: "Ejemplo del horario actual – las horas cambiarán", realTimetable: "Horario del {date}",
+      maps: "Abrir en Google Maps", readMore: "Más", readLess: "Menos", openPage: "Página oficial",
+      buses: "Buses del festival", stay: "Dónde dormir", weather: "Tiempo", typical: "Típico para estas fechas, no es un pronóstico",
+      day: "Día", night: "Noche", rain: "Días de lluvia", packing: "Qué llevar",
+      artists: "Tus artistas", playing: "Toca", notAnnounced: "Aún no anunciado", lineup: "Cartel hasta ahora",
+      debut: "Debut", returning: "{n}ª vez en el festival", stops: "{n} paradas", stop1: "1 parada",
+      cheaper: "Más barato", beachDay: "Añadir un día de playa", home: "Planear la vuelta", more: "¿Qué más hacer en Costinești?",
+      msgCheaper: "¿Puedes hacer mi viaje a Beach, Please! más barato?", msgBeach: "Añade un día de playa a mi plan.",
+      msgHome: "Planea mi vuelta a casa después del festival.", msgMore: "¿Qué más se puede hacer en Costinești aparte del festival?",
+      sources: "Fuentes", expand: "Ampliar", error: "No se pudo actualizar el plan. Inténtalo de nuevo.",
+      pack: { sunscreen: "Protector solar SPF 50", hat: "Gorra y gafas de sol", swim: "Bañador y toalla", layer: "Una capa ligera para la noche",
+        rain: "Chubasquero ligero", water: "Botella reutilizable", power: "Batería externa", plugs: "Tapones para los oídos", id: "DNI o pasaporte",
+        ticket: "Entrada del festival (en la app)", tent: "Saco de dormir y linterna frontal" },
+    },
+  };
+
+  // ---------- state ----------
+  const state = {
+    data: null,          // last plan_trip result
+    args: {},            // arguments of the last plan_trip call
+    lang: "en",
+    locale: "en",
+    tab: null,
+    expanded: {},
+    packed: {},
+    busy: false,
+    error: null,
+    hostContext: {},
+  };
+
+  function t(key, vars) {
+    const table = STRINGS[state.lang] || STRINGS.en;
+    let s = key.split(".").reduce((o, k) => (o || {})[k], table);
+    if (s == null) s = key.split(".").reduce((o, k) => (o || {})[k], STRINGS.en);
+    return String(s).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
+  }
+
+  // ---------- host bridge: MCP Apps (postMessage JSON-RPC), ChatGPT window.openai fallback ----------
+  let nextId = 1;
+  const pending = new Map();
+  const openai = window.openai;
+
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+
+  function request(method, params) {
+    const id = nextId++;
+    post({ jsonrpc: "2.0", id, method, params: params || {} });
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (pending.has(id)) { pending.delete(id); reject(new Error("timeout: " + method)); }
+      }, 60000);
+    });
+  }
+
+  function notify(method, params) { post({ jsonrpc: "2.0", method, params: params || {} }); }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id != null && !msg.method) {           // response to our request
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message || "error"));
+      else p.resolve(msg.result);
+      return;
+    }
+    const params = msg.params || {};
+    switch (msg.method) {
+      case "ui/notifications/tool-input":
+        if (params.arguments) { state.args = Object.assign({}, params.arguments); setLanguage(); }
+        break;
+      case "ui/notifications/tool-result":
+        receiveResult(params);
+        break;
+      case "ui/notifications/host-context-changed":
+        applyHostContext(Object.assign(state.hostContext, params));
+        break;
+      default:
+        if (msg.id != null) post({ jsonrpc: "2.0", id: msg.id, result: {} }); // teardown, ping, …
+    }
+  });
+
+  async function connect() {
+    try {
+      const result = await request("ui/initialize", {
+        appInfo: { name: "the-plug-trip-card", version: "1.0.0" },
+        appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+        protocolVersion: "2026-01-26",
+      });
+      applyHostContext((result && result.hostContext) || {});
+      notify("ui/notifications/initialized");
+    } catch (e) {
+      // Not an MCP Apps host (or no answer): the window.openai path may still work.
+    }
+  }
+
+  async function callPlanTrip(args) {
+    if (openai && openai.callTool) {
+      const res = await openai.callTool("plan_trip", args);
+      return extract(res);
+    }
+    return extract(await request("tools/call", { name: "plan_trip", arguments: args }));
+  }
+
+  function sendMessage(text) {
+    if (openai && openai.sendFollowUpMessage) return openai.sendFollowUpMessage({ prompt: text });
+    return request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  function updateModelContext(text) {
+    if (openai) return;  // ChatGPT sees tool calls made by the widget
+    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  function openLink(url) {
+    if (!url) return;
+    if (openai && openai.openExternal) { openai.openExternal({ href: url }); return; }
+    request("ui/open-link", { url }).catch(() => window.open(url, "_blank", "noopener"));
+  }
+
+  function requestFullscreen() {
+    if (openai && openai.requestDisplayMode) { openai.requestDisplayMode({ mode: "fullscreen" }); return; }
+    request("ui/request-display-mode", { mode: "fullscreen" }).catch(() => {});
+  }
+
+  function extract(result) {
+    if (!result) return null;
+    if (result.structuredContent) return result.structuredContent;
+    if (result.festival) return result;  // already the data (window.openai.toolOutput)
+    const text = (result.content || []).find((c) => c.type === "text");
+    if (text) { try { return JSON.parse(text.text); } catch (e) { /* not JSON */ } }
+    return null;
+  }
+
+  function receiveResult(result) {
+    const data = extract(result);
+    if (!data || data.error) {
+      state.error = data && data.error;
+      render();
+      return;
+    }
+    state.data = data;
+    state.error = null;
+    if (!state.args.from_city) state.args = argsFromData(data);
+    setLanguage();
+    render();
+  }
+
+  function applyHostContext(ctx) {
+    state.hostContext = ctx || {};
+    document.documentElement.classList.toggle("dark", state.hostContext.theme === "dark");
+    const vars = (state.hostContext.styles || {}).variables || {};
+    for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+    setLanguage();
+    render();
+  }
+
+  function setLanguage() {
+    const fromArgs = (state.args.fan_language || "").toLowerCase();
+    const fromHost = (state.hostContext.locale || navigator.language || "en").toLowerCase();
+    const lang = fromArgs || fromHost.split("-")[0];
+    state.lang = STRINGS[lang] ? lang : "en";
+    state.locale = fromArgs || state.hostContext.locale || navigator.language || "en";
+    const loading = document.getElementById("loading");
+    if (loading) loading.textContent = t("loading");
+    document.getElementById("updating-text").textContent = t("updating");
+  }
+
+  function argsFromData(d) {
+    const lineup = d.lineup || {};
+    const favorites = (lineup.favorites_playing || []).concat(lineup.favorites_not_announced || []);
+    const days = (d.trip && d.trip.attending_days) || [];
+    const args = {
+      from_city: d.trip && d.trip.from_city,
+      festival_id: d.festival && d.festival.id,
+      stay: (d.trip && d.trip.stay) || "any",
+    };
+    if (favorites.length) args.favorite_artists = favorites;
+    if (d.trip && !d.trip.all_days && days.length) {
+      args.first_day = days[0].date;
+      args.last_day = days[days.length - 1].date;
+    }
+    if (d.getting_there && d.getting_there.country_iso) args.fan_country = d.getting_there.country_iso;
+    return args;
+  }
+
+  // ---------- interactions ----------
+  let debounce = null;
+
+  function festivalDays() {
+    const [start, end] = state.data.festival.dates;
+    const out = [];
+    for (let d = new Date(start + "T12:00:00Z"); d <= new Date(end + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) {
+      out.push(d.toISOString().slice(0, 10));
+    }
+    return out;
+  }
+
+  function selectedRange() {
+    const days = state.data.trip.attending_days.map((d) => d.date);
+    return [days[0], days[days.length - 1]];
+  }
+
+  function toggleDay(day) {
+    const all = festivalDays();
+    let [a, b] = selectedRange();
+    if (day < a) a = day;
+    else if (day > b) b = day;
+    else if (day === a && a !== b) a = all[all.indexOf(a) + 1];
+    else if (day === b && a !== b) b = all[all.indexOf(b) - 1];
+    else if (day !== a && day !== b) b = day;
+    const args = Object.assign({}, state.args);
+    if (a === all[0] && b === all[all.length - 1]) { delete args.first_day; delete args.last_day; }
+    else { args.first_day = a; args.last_day = b; }
+    // Show the selection right away; the full plan follows.
+    state.data.trip.attending_days = all.filter((d) => d >= a && d <= b).map((d) => ({ date: d }));
+    replan(args, 500);
+  }
+
+  function setStay(stay) {
+    if (state.args.stay === stay) return;
+    replan(Object.assign({}, state.args, { stay }), 0);
+  }
+
+  function replan(args, delay) {
+    state.args = args;
+    render();
+    clearTimeout(debounce);
+    debounce = setTimeout(async () => {
+      setBusy(true);
+      try {
+        const data = await callPlanTrip(args);
+        if (!data || data.error) throw new Error((data && data.error) || "no data");
+        state.data = data;
+        state.error = null;
+        const days = data.trip.attending_days;
+        // This note is for the AI, so it's always in English.
+        updateModelContext(STRINGS.en.changed
+          .replace("{days}", days.length === festivalDays().length ? "all festival days"
+            : "only " + days[0].date + " to " + days[days.length - 1].date)
+          .replace("{stay}", { camping: "camping", hotel: "hotel", any: "camping or hotel" }[args.stay || "any"]));
+      } catch (e) {
+        state.error = t("error");
+      }
+      setBusy(false);
+      render();
+    }, delay);
+  }
+
+  function setBusy(on) {
+    state.busy = on;
+    document.getElementById("wrap").classList.toggle("busy", on);
+  }
+
+  // ---------- rendering (DOM API only: page text and names are never parsed as HTML) ----------
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of [].concat(children || []).flat(Infinity)) {
+      if (c == null || c === false) continue;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return node;
+  }
+
+  function fmtDate(iso, opts) {
+    try { return new Date(iso + "T12:00:00Z").toLocaleDateString(state.locale, Object.assign({ timeZone: "UTC" }, opts)); }
+    catch (e) { return iso; }
+  }
+
+  function daysUntil(iso) {
+    const now = new Date();
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((Date.parse(iso + "T00:00:00Z") - today) / 86400000);
+  }
+
+  function section(title, body, extraClass) {
+    return el("div", { class: "section " + (extraClass || "") }, [title ? el("h3", { text: title }) : null].concat(body));
+  }
+
+  function longText(key, text, limit) {
+    limit = limit || 260;
+    if (!text) return null;
+    const open = !!state.expanded[key];
+    const short = text.length > limit && !open ? text.slice(0, limit).replace(/\s+\S*$/, "") + " …" : text;
+    return el("div", {}, [
+      el("div", { class: "text", text: short }),
+      text.length > limit ? el("button", {
+        class: "link", text: open ? t("readLess") : t("readMore"),
+        onclick: () => { state.expanded[key] = !open; render(); },
+      }) : null,
+    ]);
+  }
+
+  function hero(d) {
+    const g = d.getting_there || {};
+    const from = (g.place && g.place.name) || d.trip.from_city;
+    const venue = (d.festival.venue || "").split(",").slice(-2, -1)[0] || d.festival.venue;
+    const [start, end] = d.festival.dates;
+    const n = daysUntil(start);
+    const canExpand = (state.hostContext.availableDisplayModes || []).includes("fullscreen") || (openai && openai.requestDisplayMode);
+    return el("div", { class: "hero" }, [
+      el("div", { class: "festival", text: d.festival.name }),
+      el("div", { class: "route", text: from + " → " + (venue || "").trim() }),
+      el("div", { class: "dates", text: fmtDate(start, { day: "numeric", month: "long" }) + " – " + fmtDate(end, { day: "numeric", month: "long", year: "numeric" }) }),
+      n >= 0 ? el("div", { class: "countdown", text: n === 0 ? t("today") : t("daysToGo", { n }) }) : null,
+      canExpand && state.hostContext.displayMode !== "fullscreen"
+        ? el("button", { class: "expand", text: "⤢ " + t("expand"), onclick: requestFullscreen }) : null,
+    ]);
+  }
+
+  function controls(d) {
+    const chosen = new Set(d.trip.attending_days.map((x) => x.date));
+    const stay = state.args.stay || d.trip.stay || "any";
+    const dayChips = festivalDays().map((day) => el("button", {
+      class: "chip" + (chosen.has(day) ? " on" : ""),
+      text: fmtDate(day, { weekday: "short", day: "numeric" }),
+      onclick: () => toggleDay(day),
+      "aria-pressed": chosen.has(day) ? "true" : "false",
+    }));
+    const seg = el("div", { class: "seg" }, [["camping", t("camping")], ["hotel", t("hotel")], ["any", t("both")]].map(
+      ([v, label]) => el("button", { class: stay === v ? "on" : "", text: label, onclick: () => setStay(v) })));
+    return section(null, [el("div", { class: "controls" }, [
+      el("div", { class: "row" }, [el("span", { class: "label", text: t("yourDays") })].concat(dayChips)),
+      el("div", { class: "row" }, [el("span", { class: "label", text: t("sleep") }), seg]),
+      state.error ? el("div", { class: "error", text: state.error }) : null,
+    ])]);
+  }
+
+  const MODE_ICON = { HEAVY_RAIL: "🚆", HIGH_SPEED_TRAIN: "🚄", LONG_DISTANCE_TRAIN: "🚆", COMMUTER_TRAIN: "🚆", RAIL: "🚆",
+    TRAIN: "🚆", SUBWAY: "🚇", METRO_RAIL: "🚇", TRAM: "🚊", MONORAIL: "🚝", LIGHT_RAIL: "🚈", BUS: "🚌",
+    INTERCITY_BUS: "🚌", TROLLEYBUS: "🚎", FERRY: "⛴️", SHARE_TAXI: "🚕" };
+
+  function transitView(pt) {
+    const sample = !pt.kind.startsWith("timetable for the travel day");
+    return el("div", {}, [
+      el("span", { class: "badge " + (sample ? "warn" : "ok"),
+        text: sample ? t("sample") : t("realTimetable", { date: fmtDate(pt.date, { day: "numeric", month: "long" }) }) }),
+      pt.options.map((o, i) => el("div", { class: "option" }, [
+        el("div", { class: "head" }, [el("span", { text: "#" + (i + 1) }), el("span", { text: o.duration })]),
+        el("ul", { class: "legs" }, o.legs.map((leg) => el("li", { class: "leg" }, [
+          el("span", { class: "icon", text: MODE_ICON[leg.mode] || "🚍" }),
+          el("div", {}, [
+            el("div", { class: "where", text: (leg.from || "") + " → " + (leg.to || "") }),
+            el("div", { class: "meta", text: [leg.line, leg.operator, leg.stops ? (leg.stops === 1 ? t("stop1") : t("stops", { n: leg.stops })) : null].filter(Boolean).join(" · ") }),
+          ]),
+          el("span", { class: "time", text: [leg.departs, leg.arrives].filter(Boolean).join("–") }),
+        ]))),
+      ])),
+      el("div", { style: "margin-top:10px" }, [el("button", { class: "btn", text: "🗺 " + t("maps"), onclick: () => openLink(pt.maps_url) })]),
+    ]);
+  }
+
+  function gettingThere(d) {
+    const g = d.getting_there;
+    if (!g) return null;
+    const dir = g.directions || {};
+    const tabs = [];
+    if (g.page) tabs.push(["official", t("official")]);
+    if (dir.public_transport && dir.public_transport.options && dir.public_transport.options.length) tabs.push(["transit", t("transit")]);
+    if (dir.driving) tabs.push(["car", t("car")]);
+    if (!tabs.length) {
+      return section(t("gettingThere"), [el("div", { class: "muted", text: t("noRoute") }),
+        el("button", { class: "link", text: t("openPage"), onclick: () => openLink(g.routes_index_url) })]);
+    }
+    if (!tabs.some(([k]) => k === state.tab)) state.tab = tabs[0][0];
+
+    let intro = null;
+    if (g.match === "nearby" && g.nearest_route_city) intro = t("nearby", { city: g.nearest_route_city.name, km: g.nearest_route_city.distance_km });
+    else if (g.match === "country") intro = t("countryOnly", { country: g.country });
+
+    let body;
+    if (state.tab === "official") {
+      body = el("div", {}, [
+        intro ? el("div", { class: "muted", style: "margin-bottom:6px", text: intro }) : null,
+        longText("route", g.page.text, 320),
+        el("button", { class: "link", text: t("openPage") + " ↗", onclick: () => openLink(g.page.url) }),
+      ]);
+    } else if (state.tab === "transit") {
+      body = transitView(dir.public_transport);
+    } else {
+      body = el("div", {}, [
+        el("div", { class: "row" }, [
+          el("span", { class: "big", text: "🚗 " + dir.driving.duration }),
+          el("span", { class: "muted", text: dir.driving.distance_km + " km" }),
+        ]),
+        el("div", { style: "margin-top:10px" }, [el("button", { class: "btn", text: "🗺 " + t("maps"), onclick: () => openLink(dir.driving.maps_url) })]),
+      ]);
+    }
+    return section(t("gettingThere"), [
+      tabs.length > 1 ? el("div", { class: "tabs" }, tabs.map(([k, label]) => el("button", {
+        class: "tab" + (state.tab === k ? " on" : ""), text: label, onclick: () => { state.tab = k; render(); },
+      }))) : null,
+      body,
+    ]);
+  }
+
+  function buses(d) {
+    const p = d.local_transport;
+    if (!p) return null;
+    return section(t("buses"), [longText("buses", p.text, 220),
+      el("button", { class: "link", text: t("openPage") + " ↗", onclick: () => openLink(p.url) })]);
+  }
+
+  function stay(d) {
+    const pages = d.where_to_stay || [];
+    if (!pages.length) return null;
+    return section(t("stay"), pages.map((p, i) => el("div", { class: "stay" }, [
+      el("b", { text: p.title || "" }),
+      longText("stay" + i, p.text, 180),
+      el("button", { class: "link", text: t("openPage") + " ↗", onclick: () => openLink(p.url) }),
+    ])));
+  }
+
+  function packingList(d) {
+    const w = d.weather || {};
+    const keys = ["ticket", "id", "sunscreen", "hat", "swim", "water", "power", "plugs"];
+    if (w.avg_low_c != null && w.avg_low_c < 21) keys.splice(5, 0, "layer");
+    if (w.rainy_days_percent != null && w.rainy_days_percent >= 10) keys.splice(5, 0, "rain");
+    if ((state.args.stay || d.trip.stay) !== "hotel") keys.push("tent");
+    return keys;
+  }
+
+  function weather(d) {
+    const w = d.weather;
+    const items = packingList(d);
+    return section(t("weather"), [
+      w ? el("div", { class: "stats" }, [
+        el("div", { class: "stat" }, [el("div", { class: "v", text: "☀️ " + Math.round(w.avg_high_c) + "°" }), el("div", { class: "k", text: t("day") })]),
+        el("div", { class: "stat" }, [el("div", { class: "v", text: "🌙 " + Math.round(w.avg_low_c) + "°" }), el("div", { class: "k", text: t("night") })]),
+        el("div", { class: "stat" }, [el("div", { class: "v", text: "🌧 " + w.rainy_days_percent + "%" }), el("div", { class: "k", text: t("rain") })]),
+      ]) : null,
+      w ? el("div", { class: "muted", style: "margin:6px 0 10px", text: t("typical") }) : null,
+      el("h3", { text: t("packing"), style: "margin-top:4px" }),
+      el("div", {}, items.map((k) => el("label", { class: "check" + (state.packed[k] ? " done" : "") }, [
+        el("input", { type: "checkbox", checked: !!state.packed[k], onchange: (e) => {
+          state.packed[k] = e.target.checked;
+          if (openai && openai.setWidgetState) openai.setWidgetState({ packed: state.packed });
+          render();
+        } }),
+        el("span", { text: t("pack." + k) }),
+      ]))),
+    ]);
+  }
+
+  function artists(d) {
+    const l = d.lineup;
+    if (!l) return null;
+    const fav = new Set((l.favorites_playing || []).map((n) => n.toLowerCase()));
+    const yours = (l.favorites_playing || []).map((n) => el("span", { class: "chip playing", text: "✅ " + n }))
+      .concat((l.favorites_not_announced || []).map((n) => el("span", { class: "chip waiting", text: "⏳ " + n + " · " + t("notAnnounced") })));
+    const others = (l.artists || []).filter((a) => !fav.has(a.name.toLowerCase())).map((a) => el("span", {
+      class: "chip", text: a.name + " · " + (a.debut ? t("debut") : t("returning", { n: a.appearance_number })),
+    }));
+    return section(t("artists"), [
+      yours.length ? el("div", { class: "row artists", style: "margin-bottom:10px" }, yours) : null,
+      others.length ? el("div", { class: "muted", style: "margin-bottom:6px", text: t("lineup") }) : null,
+      others.length ? el("div", { class: "row artists" }, others) : null,
+    ]);
+  }
+
+  function replies() {
+    const items = [["cheaper", "msgCheaper"], ["beachDay", "msgBeach"], ["home", "msgHome"], ["more", "msgMore"]];
+    return section(null, [el("div", { class: "replies" }, items.map(([label, msg]) =>
+      el("button", { class: "btn", text: t(label), onclick: () => sendMessage(t(msg)) })))]);
+  }
+
+  function footer(d) {
+    const urls = d.source_urls || [];
+    return el("div", { class: "footer" }, [
+      el("span", { text: t("sources") + ": " }),
+      urls.map((u, i) => el("span", {}, [i ? " · " : "", el("button", {
+        class: "link", style: "font-size:12px", text: u.replace(/^https?:\/\/(www\.)?/, ""), onclick: () => openLink(u) })])),
+    ]);
+  }
+
+  function render() {
+    const root = document.getElementById("root");
+    const d = state.data;
+    if (!d) {
+      if (state.error) { root.replaceChildren(el("div", { class: "empty", text: String(state.error) })); }
+      return;
+    }
+    const scrollY = window.scrollY;
+    root.replaceChildren(
+      hero(d), controls(d), gettingThere(d), buses(d), stay(d), weather(d), artists(d), replies(), footer(d),
+    );
+    window.scrollTo(0, scrollY);
+    reportSize();
+  }
+
+  // ---------- sizing ----------
+  let lastHeight = 0;
+  function reportSize() {
+    // The content's own height: documentElement.scrollHeight never drops below the frame.
+    const height = Math.ceil(document.getElementById("wrap").getBoundingClientRect().height) + 2;
+    if (height === lastHeight) return;
+    lastHeight = height;
+    if (!openai) notify("ui/notifications/size-changed", { height });
+  }
+  if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.getElementById("wrap"));
+
+  // ---------- start ----------
+  setLanguage();
+  if (openai) {
+    if (openai.toolInput) state.args = Object.assign({}, openai.toolInput);
+    if (openai.widgetState && openai.widgetState.packed) state.packed = openai.widgetState.packed;
+    if (openai.toolOutput) receiveResult(openai.toolOutput);
+    window.addEventListener("openai:set_globals", (e) => {
+      const g = (e.detail && e.detail.globals) || {};
+      if (g.toolOutput) receiveResult(g.toolOutput);
+      if (g.theme) applyHostContext(Object.assign(state.hostContext, { theme: g.theme }));
+    });
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

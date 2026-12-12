@@ -868,3 +868,42 @@ async def test_get_lineup_accepts_artists_as_one_string(monkeypatch) -> None:
     data = result.data
     assert [a["name"] for a in data["artists"]] == ["Yeat", "Che"]
     assert [m["requested"] for m in data["not_announced"]] == ["Travis Scott"]
+
+
+# ---------- trip card (MCP Apps UI) ----------
+
+async def test_plan_trip_shows_the_trip_card() -> None:
+    async with Client(mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    meta = tools["plan_trip"].meta
+    assert meta["ui"] == {"resourceUri": server.TRIP_CARD_URI}
+    assert meta["openai/outputTemplate"] == server.TRIP_CARD_URI
+    assert "ui" not in (tools["get_lineup"].meta or {})
+
+
+async def test_trip_card_is_a_self_contained_mcp_app() -> None:
+    async with Client(mcp) as client:
+        contents = await client.read_resource(server.TRIP_CARD_URI)
+
+    card = contents[0]
+    assert card.mime_type == "text/html;profile=mcp-app"
+    html = card.text
+    # Speaks the MCP Apps protocol and re-plans through the tool itself.
+    for marker in ("ui/initialize", "ui/notifications/tool-result", '"tools/call"', '"plan_trip"',
+                   "ui/message", "ui/open-link", "ui/notifications/size-changed"):
+        assert marker in html, marker
+    # No external scripts, styles or fonts (the host's CSP would block them).
+    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|@import|url\(https?:", html)
+    # Fetched page text and names are rendered as text, never parsed as HTML.
+    assert "innerHTML" not in html
+
+
+async def test_plan_trip_result_has_structured_content_for_the_card(monkeypatch) -> None:
+    _install_trip_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("plan_trip", {"from_city": "Munich"})
+
+    assert result.structured_content["trip"]["from_city"] == "Munich"
+    assert result.structured_content["getting_there"]["match"] == "city"
