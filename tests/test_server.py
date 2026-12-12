@@ -163,6 +163,7 @@ async def test_get_lineup_logs_anonymous_fan_context(monkeypatch, isolated_serve
         "festival_id": FESTIVAL_ID,
         "fan_country": "PL",
         "fan_language": "en",
+        "client": "fastmcp",  # clientInfo.name sent by fastmcp.Client
         "hour": event["hour"],
     }
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:00Z", event["hour"])

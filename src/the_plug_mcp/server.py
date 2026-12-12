@@ -6,18 +6,18 @@ for an hour so only the first call is slow. Make one warm-up call before the dem
 
 pip install fastmcp httpx beautifulsoup4 yt-dlp
 """
-import os
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote_plus, unquote
 
 import httpx
 from bs4 import BeautifulSoup
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from yt_dlp import YoutubeDL
 
 mcp = FastMCP("The Plug")
@@ -37,7 +37,12 @@ FESTIVALS = {
 
 CACHE_TTL_SECONDS = 3600
 MOMENTS_PER_ARTIST = 3
-LOG_FILE = Path("data/events.jsonl")
+# Repo root (src/the_plug_mcp/server.py -> parents[2]), so the log lands in the same
+# place whatever directory the server is started from. Override with THE_PLUG_LOG_FILE.
+LOG_FILE = Path(
+    os.getenv("THE_PLUG_LOG_FILE")
+    or Path(__file__).resolve().parents[2] / "data" / "events.jsonl"
+)
 HEADERS = {"User-Agent": "Mozilla/5.0 (ThePlug hackathon demo)"}
 
 _cache: dict[str, tuple[float, dict]] = {}
@@ -104,7 +109,7 @@ def _youtube_moments(channel_url: str, artist: str) -> list[dict]:
     try:
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
-    except Exception:
+    except Exception:  # noqa: BLE001 - yt-dlp raises many types; a missing video list is fine
         return []
 
     hits = []
@@ -150,7 +155,7 @@ def _build(festival_id: str) -> dict:
 
     return {
         "festival": {"id": festival_id, "name": f["name"], "dates": f["dates"], "venue": f["venue"]},
-        "as_of": datetime.now(timezone.utc).isoformat(timespec="minutes"),
+        "as_of": datetime.now(UTC).isoformat(timespec="minutes"),
         "source_urls": [f["lineup_url"], f["history_url"], f["youtube_channel"]],
         "artists": lineup,
         "notes": [
@@ -180,9 +185,21 @@ def _get(festival_id: str) -> dict:
 def _log(event: dict) -> None:
     """Anonymous analytics: no user IDs, no IPs, timestamp rounded to the hour."""
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    event["hour"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00Z")
+    event["hour"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:00Z")
     with LOG_FILE.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def _client_name(ctx: Context | None) -> str | None:
+    """Name of the AI app making the call (e.g. "claude-ai", "openai-mcp"), as sent by
+    the MCP client during initialization. Identifies the app, not the fan."""
+    try:
+        params = ctx.session.client_params if ctx else None
+    except RuntimeError:  # no active session, e.g. called outside a request
+        return None
+    info = getattr(params, "client_info", None)  # `clientInfo` in MCP SDK v1
+    name = getattr(info, "name", None)
+    return name[:64] if isinstance(name, str) and name else None
 
 
 # ---------- the tool ----------
@@ -192,6 +209,7 @@ def get_lineup(
     festival_id: str = "beach-please-2027",
     fan_country: str | None = None,
     fan_language: str | None = None,
+    ctx: Context | None = None,
 ) -> dict:
     """Official lineup of a festival, with each artist's history at the festival
     and short video moments from the festival's official YouTube channel.
@@ -215,6 +233,7 @@ def get_lineup(
         "festival_id": festival_id,
         "fan_country": fan_country.upper() if fan_country else None,
         "fan_language": fan_language.lower() if fan_language else None,
+        "client": _client_name(ctx),
     })
     return _get(festival_id)
 
@@ -222,19 +241,18 @@ def get_lineup(
 def main() -> None:
     """Run the MCP server using the configured transport."""
     transport = os.getenv("MCP_TRANSPORT", "stdio").lower()
-    if transport == "http":
+    if transport in ("http", "streamable-http"):
         host = os.getenv("MCP_HOST", "127.0.0.1")
         port = int(os.getenv("MCP_PORT", "8000"))
-        # Extra Host header values to accept, e.g. the ngrok domain: "registry-irritate-unhook.ngrok-free.dev"
-        allowed_hosts = [h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        # Extra Host header values to accept, e.g. the ngrok domain "<name>.ngrok-free.dev"
+        allowed_hosts = [
+            h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()
+        ]
         mcp.run(transport="http", host=host, port=port, allowed_hosts=allowed_hosts or None)
+    elif transport == "stdio":
+        mcp.run(transport="stdio")
     else:
-         mcp.run(
-        transport="http",
-        host="0.0.0.0",
-        port=8885,
-        path="/mcp",
-        )
+        raise SystemExit(f"Unknown MCP_TRANSPORT '{transport}'. Use 'stdio' or 'http'.")
 
 
 if __name__ == "__main__":

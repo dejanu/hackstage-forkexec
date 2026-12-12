@@ -32,7 +32,7 @@ uv run ruff format .    # format (line length 100)
 Run the server:
 
 ```bash
-# Default (see "Known issues": this currently starts HTTP, not stdio)
+# Default: stdio (for local MCP clients such as Claude Desktop)
 uv run the-plug-mcp
 
 # Streamable HTTP on a chosen port
@@ -51,10 +51,11 @@ Read directly with `os.getenv` in `main()`. Nothing loads `.env` automatically (
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `MCP_TRANSPORT` | `stdio` | `http` to serve Streamable HTTP; anything else falls through to the HTTP branch (see below). |
+| `MCP_TRANSPORT` | `stdio` | `stdio`, or `http` to serve Streamable HTTP at `/mcp`. Any other value exits with an error. |
 | `MCP_HOST` | `127.0.0.1` | Bind host when `MCP_TRANSPORT=http`. |
 | `MCP_PORT` | `8000` | Port when `MCP_TRANSPORT=http`. |
 | `MCP_ALLOWED_HOSTS` | empty | Comma-separated extra `Host` headers to accept (e.g. an ngrok domain). |
+| `THE_PLUG_LOG_FILE` | `<repo>/data/events.jsonl` | Where analytics events are appended. |
 
 `.env.example` documents these. `.env` and `.env.local` are git-ignored.
 
@@ -148,7 +149,8 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 
 ### Analytics (GDPR-safe)
 
-- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, hour}`.
+- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, client, hour}`.
+- `client` is the AI app's name from MCP `clientInfo` (e.g. `claude-ai`, `openai-mcp`). It names the app, not the fan.
 - No user IDs, no IPs, no conversation text. Timestamps are rounded to the hour.
 - Purpose: organizer insights on where fans come from, which languages to support, and demand over time.
 
@@ -158,7 +160,6 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 - Scraping depends on the site's HTML (image filenames, year ids). Verify on the first run.
 - History only covers artists *pictured* on the previous-editions page.
 - No `day` or `headliner` data. The site doesn't publish it yet.
-- Not yet logged: which client the call came from (Claude, ChatGPT, etc.), available via MCP `clientInfo`.
 - Planned: move scraping and YouTube search into the ingestion pipeline, so the tool reads from local data.
 - Planned: a separate `check_artist` tool ("is X playing?").
 
@@ -170,13 +171,9 @@ Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` 
 - **Fan-supplied parameters:** `fan_country` should only be set when the fan stated it. Never infer it from language.
 - **Don't hit live services in tests.** `_fetch`, `_youtube_moments`, and `_build` make real HTTP and `yt-dlp` calls. Mock them (for example `httpx`, `YoutubeDL`, or the `_build` / `_get` functions) and clear `_cache` between tests.
 - **Mind the cache.** `_cache` is a module-level dict. It persists across calls within a process, so tests that touch `get_lineup` need to reset it.
-- **Path to the log is relative.** `LOG_FILE = Path("data/events.jsonl")` resolves against the current working directory. Run the server from the repo root or the log lands elsewhere.
+- **Log path.** `LOG_FILE` defaults to `<repo>/data/events.jsonl`, resolved from `server.py`'s location, so the working directory doesn't matter. Override with `THE_PLUG_LOG_FILE`.
 - Ruff: `line-length = 100`, `target-version = "py311"`.
 - Keep the server in a single module until there is a clear reason to split it. The current design is intentionally small.
-
-## Known issues (check before relying on them)
-
-1. **Transport default mismatch.** `main()` defaults `MCP_TRANSPORT` to `stdio`, but the `else` branch ignores that and runs HTTP on `0.0.0.0:8885` at `/mcp`. The README's "STDIO" section (`uv run the-plug-mcp`) therefore does not start stdio. Fix `main()` or the docs before relying on stdio clients.
 
 ## Working agreements
 
