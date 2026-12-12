@@ -763,3 +763,106 @@ async def test_plan_trip_merges_alternatives_with_the_same_trains(monkeypatch) -
         [None, "11:30"],
         ["14:25"],
     ]
+
+
+async def test_get_lineup_filters_requested_artists(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "get_lineup", {"artists": ["asap rocky", "YEAT", "Yeat", "  "]}
+        )
+
+    data = result.data
+    assert [a["name"] for a in data["artists"]] == ["A$AP Rocky", "Yeat"]
+    assert data["not_announced"] == []
+    assert "Artists in not_announced" not in " ".join(data["notes"])
+
+
+async def test_get_lineup_reports_not_announced_with_suggestions(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_lineup", {"artists": ["Yaet", "Travis Scott"]})
+
+    data = result.data
+    assert data["artists"] == []
+    assert data["not_announced"] == [
+        {"requested": "Yaet", "did_you_mean": ["Yeat"]},
+        {"requested": "Travis Scott", "did_you_mean": []},
+    ]
+    assert data["notes"][-1] == (
+        "Artists in not_announced are not on the lineup yet; more may be announced."
+    )
+
+
+async def test_get_lineup_filter_does_not_change_cached_full_lineup(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        await client.call_tool("get_lineup", {"artists": ["Nobody"]})
+        full = await client.call_tool("get_lineup", {})
+
+    assert [a["name"] for a in full.data["artists"]] == ["Yeat", "A$AP Rocky", "Che"]
+    assert "not_announced" not in full.data
+    assert len(full.data["notes"]) == 3
+
+
+async def test_get_lineup_logs_requested_artists(monkeypatch, isolated_server) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "get_lineup", {"artists": ["yeat", "Travis   Scott"], "fan_language": "pl"}
+        )
+
+    event = json.loads(isolated_server.read_text(encoding="utf-8").strip())
+    assert event == {
+        "tool": "get_lineup",
+        "festival_id": FESTIVAL_ID,
+        "fan_country": None,
+        "fan_language": "pl",
+        "client": "fastmcp",
+        "artists_found": ["Yeat"],
+        "artists_not_announced": ["Travis Scott"],
+        "hour": event["hour"],
+    }
+
+
+async def test_get_lineup_resolves_unique_partial_names(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "get_lineup", {"artists": ["Rocky", "A$AP Rocky", "Roc", "Ch"]}
+        )
+
+    data = result.data
+    assert [a["name"] for a in data["artists"]] == ["A$AP Rocky"]
+    assert data["not_announced"] == [
+        {"requested": "Roc", "did_you_mean": ["A$AP Rocky"]},
+        {"requested": "Ch", "did_you_mean": ["Che"]},
+    ]
+
+
+async def test_get_lineup_lists_announced_so_far_when_filtering(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        filtered = await client.call_tool("get_lineup", {"artists": ["Travis Scott"]})
+        full = await client.call_tool("get_lineup", {})
+
+    assert filtered.data["artists"] == []
+    assert filtered.data["announced_so_far"] == ["Yeat", "A$AP Rocky", "Che"]
+    assert "announced_so_far" not in full.data
+
+
+async def test_get_lineup_accepts_artists_as_one_string(monkeypatch) -> None:
+    _install_sources(monkeypatch)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_lineup", {"artists": "Yeat, Che;\nTravis Scott"})
+
+    data = result.data
+    assert [a["name"] for a in data["artists"]] == ["Yeat", "Che"]
+    assert [m["requested"] for m in data["not_announced"]] == ["Travis Scott"]

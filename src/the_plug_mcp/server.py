@@ -9,6 +9,7 @@ Tools:
 Everything happens at call time and is cached in memory (pages for an hour, weather
 for a day), so only the first call is slow. Make one warm-up call before the demo.
 """
+import difflib
 import json
 import math
 import os
@@ -74,6 +75,9 @@ NEARBY_KM = 200  # a route page this close to the fan's city is "their" route
 TIMETABLE_HORIZON_DAYS = 60  # transit timetables further ahead are rarely published
 MAX_TRANSIT_OPTIONS = 3
 MOMENTS_PER_ARTIST = 3
+MAX_REQUESTED_ARTISTS = 20
+MAX_ARTIST_QUERY_LEN = 60
+MIN_PARTIAL_MATCH_LEN = 4  # "Lil" or "Ken" alone are too ambiguous to auto-match
 # Repo root (src/the_plug_mcp/server.py -> parents[2]), so the log lands in the same
 # place whatever directory the server is started from. Override with THE_PLUG_LOG_FILE.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -101,6 +105,64 @@ def _plain(text: str) -> str:
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
+
+
+def _key(name: str) -> str:
+    """Comparison key for artist names: case, accents, punctuation and spacing ignored,
+    '$' read as 's'. So "asap rocky", "A$AP Rocky" and "A$AP  ROCKY!" are the same."""
+    text = unicodedata.normalize("NFKD", _norm(name))
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def _clean_query(name: str) -> str:
+    """Trim a requested artist name to a short single line before matching or logging."""
+    return " ".join(str(name).split())[:MAX_ARTIST_QUERY_LEN]
+
+
+def _split_requested(artists: list[str] | str) -> list[str]:
+    """Accept a list or a single string; split strings on commas, semicolons and new lines,
+    since some clients send "Yeat, Ken Carson" instead of a list."""
+    items = [artists] if isinstance(artists, str) else artists
+    return [part for item in items for part in re.split(r"[,;\n]", str(item))]
+
+
+def _resolve(query: str, key: str, lineup: list[dict], by_key: dict[str, dict]) -> dict | None:
+    """Exact match on the normalized key, else a partial name ("Lil Uzi" -> "Lil Uzi Vert")
+    when it is whole words inside exactly one lineup name and long enough to be specific."""
+    if key in by_key:
+        return by_key[key]
+    if len(key) < MIN_PARTIAL_MATCH_LEN:
+        return None
+    partial = [a for a in lineup if _mentions(a["name"], query)]
+    return partial[0] if len(partial) == 1 else None
+
+
+def _select_artists(lineup: list[dict], requested: list[str]) -> tuple[list[dict], list[dict]]:
+    """Split requested names into lineup entries found and names not announced,
+    with close-match suggestions for the latter (typos, ambiguous partial names)."""
+    by_key = {_key(a["name"]): a for a in lineup}
+    found: list[dict] = []
+    missing: list[dict] = []
+    seen: set[str] = set()
+    for raw in requested[:MAX_REQUESTED_ARTISTS]:
+        query = _clean_query(raw)
+        key = _key(query)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        match = _resolve(query, key, lineup, by_key)
+        if match is not None:
+            if all(match is not f for f in found):
+                found.append(match)
+            continue
+        close = difflib.get_close_matches(key, list(by_key), n=3, cutoff=0.6)
+        partial = [k for k in by_key if len(key) >= 3 and (key in k or k in key)]
+        suggestions = list(dict.fromkeys(close + partial))[:3]
+        missing.append(
+            {"requested": query, "did_you_mean": [by_key[k]["name"] for k in suggestions]}
+        )
+    return found, missing
 
 
 def _fetch(url: str) -> BeautifulSoup:
@@ -866,6 +928,7 @@ def get_lineup(
         "festival_id": festival_id,
         "fan_country": fan_country.upper() if fan_country else None,
         "fan_language": fan_language.lower() if fan_language else None,
+        "client": _client_name(ctx),
     }
     if artists:
         found, missing = _select_artists(data["artists"], _split_requested(artists))
