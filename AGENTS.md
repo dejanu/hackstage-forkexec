@@ -4,7 +4,9 @@ Guidance for AI coding agents working in this repo.
 
 ## Project overview
 
-**The Plug** (`the-plug-mcp`) is a Python [FastMCP](https://github.com/jlowin/fastmcp) server: one festival AI agent backend that serves fans through MCP clients (ChatGPT, Claude, Gemini, etc.). It is currently a hackathon demo for **Beach, Please! 2027**.
+**The Plug** (`the-plug-mcp`) is a Python [FastMCP](https://github.com/jlowin/fastmcp) server: one festival AI agent backend that serves fans through MCP clients (ChatGPT, Claude, Gemini, etc.).
+
+**Multi-festival vision:** For now, only **Beach, Please! 2027** is onboarded as a hackathon demo, but the goal is to support **any festival** and make onboarding a new festival take only a couple of minutes (config-driven, separate data per festival, same tools across every channel). Keep this in mind when designing new features, data models, or scrapers—avoid hardcoding Beach, Please!-specific assumptions where a festival-agnostic pattern is just as simple.
 
 The whole application lives in `src/the_plug_mcp/server.py`. It exposes one tool, `get_lineup`, which at call time:
 
