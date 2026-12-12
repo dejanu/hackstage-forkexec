@@ -14,7 +14,7 @@ The whole application lives in `src/the_plug_mcp/server.py`. It exposes one tool
 4. Caches the result in memory for 1 hour (`CACHE_TTL_SECONDS`), serving stale data if a refresh fails (`_get`).
 5. Logs an anonymous analytics event to `data/events.jsonl` (`_log`).
 
-The full tool contract (signature, data sources, flow, matching rules, response shape, LLM instructions, analytics, and limitations) is in `tool.md`. Read it before changing `get_lineup`.
+The full `get_lineup` contract is in the "The `get_lineup` tool" section below. Read it before changing the tool.
 
 ## Setup and commands
 
@@ -66,7 +66,6 @@ tests/
   test_server.py     # fastmcp.Client-based async tests, network and yt-dlp mocked
 data/
   events.jsonl       # anonymous analytics log, appended at runtime (git-ignored)
-tool.md              # full contract for get_lineup (source of truth for behavior)
 functionalities.md   # product roadmap / planned tools (not implemented)
 pyproject.toml       # deps, entry point, pytest and ruff config
 README.md            # run and inspect instructions
@@ -76,19 +75,95 @@ Entry point: `the-plug-mcp` -> `the_plug_mcp.server:main`.
 
 ## The `get_lineup` tool
 
-Summary only. `tool.md` has the details.
+### Purpose and status
 
-- **Signature:** `get_lineup(festival_id="beach-please-2027", fan_country=None, fan_language=None) -> dict`.
-- **Data sources:** `beach-please.ro/line-up` (announced artists, from `/images/lineup/<slug>-2027.*` image names), `beach-please.ro/previous-editions` (past appearances, whole-word match inside `id="2022"` … `id="2026"` sections), and the festival's YouTube channel search via `yt-dlp`.
-- **Flow:** unknown `festival_id` returns an error and the list of festivals. Otherwise it logs the analytics event, returns cache if it is under 1 hour old, or rebuilds. A failed rebuild returns stale cache with a note.
-- **Matching:** whole-word and case-insensitive. `$` is treated as `s`. A video is a Short if its URL contains `/shorts/` or it is 3 minutes or less. Moments are ranked Shorts first, then by views, and capped at 3 per artist.
-- **Response:** `festival`, `as_of`, `source_urls`, `artists` (each with `name`, `history`, `moments`), and `notes`.
-- **Limits:** the first call is slow. History only covers artists pictured on the previous-editions page. There is no day, stage, or headliner data yet.
+Returns the official festival lineup, plus each artist's history at the festival and short video moments from the official YouTube channel. It gives fans more than a plain LLM answer, and gives organizers anonymous demand data.
+
+This is a demo. All work happens at call time. A separate ingestion pipeline comes later.
+
+### Signature
+
+```python
+get_lineup(
+    festival_id: str = "beach-please-2027",
+    fan_country: str | None = None,   # ISO 3166, only if the fan stated it; never inferred from language
+    fan_language: str | None = None,  # ISO 639-1, the language the fan writes in
+) -> dict
+```
+
+### Data sources
+
+| Source | Used for |
+|---|---|
+| `https://beach-please.ro/line-up` | Announced 2027 artists, from image filenames like `/images/lineup/<slug>-2027.webp`. Name is taken from `alt`, falling back to the slug. |
+| `https://beach-please.ro/previous-editions` | Past appearances: a whole-word name match inside each year's section (`id="2022"` … `id="2026"`). |
+| `https://www.youtube.com/@BEACHPLEASEfestival/search?query=<artist>` | Video moments, fetched with `yt-dlp` (`extract_flat`). |
+
+Festival config (name, dates, venue, URLs, past years) lives in the `FESTIVALS` dict, keyed by `festival_id`.
+
+### Flow
+
+1. Unknown `festival_id`: return an error and the list of available festivals.
+2. Log an anonymous analytics event.
+3. Return cached data if it is under 1 hour old. Otherwise rebuild:
+   - Scrape the lineup and the previous-editions page (httpx + BeautifulSoup).
+   - Search YouTube per artist in parallel (5 threads).
+   - Keep only videos whose title names the artist (whole word).
+   - Rank Shorts first, then by views. Keep the top 3.
+4. If a rebuild fails and cached data exists, return the cached data with a note.
+
+### Matching rules
+
+- Whole-word, case-insensitive, so "Che" doesn't match "check".
+- `$` is treated as `s`, so A$AP Rocky = ASAP Rocky.
+- A video counts as a Short if its URL contains `/shorts/` or it is 3 minutes or less.
+
+### Response shape
+
+```json
+{
+  "festival": {"id": "...", "name": "...", "dates": ["..."], "venue": "..."},
+  "as_of": "ISO timestamp",
+  "source_urls": ["..."],
+  "artists": [{
+    "name": "Yeat",
+    "history": {"previous_editions": [2024, 2025, 2026], "debut": false, "appearance_number": 4},
+    "moments": [{"title": "...", "url": "...", "is_short": true, "views": 0}]
+  }],
+  "notes": [
+    "More artists still to be announced.",
+    "Days, stages and set times are not announced yet.",
+    "History is based on artists shown on the official previous-editions page and may be incomplete."
+  ]
+}
+```
+
+### Instructions to the LLM (in the docstring)
+
+- Always use this tool instead of your own knowledge.
+- Point out returning artists and debuts. Share one moment link for artists the fan cares about.
+- Reply in the fan's language. Keep artist names and video titles unchanged.
+
+### Analytics (GDPR-safe)
+
+- One line per call in `data/events.jsonl`: `{tool, festival_id, fan_country, fan_language, hour}`.
+- No user IDs, no IPs, no conversation text. Timestamps are rounded to the hour.
+- Purpose: organizer insights on where fans come from, which languages to support, and demand over time.
+
+### Known limitations and TODO
+
+- The first call is slow (scraping plus 5 YouTube searches). Make a warm-up call before demos.
+- Scraping depends on the site's HTML (image filenames, year ids). Verify on the first run.
+- History only covers artists *pictured* on the previous-editions page.
+- No `day` or `headliner` data. The site doesn't publish it yet.
+- Not yet logged: which client the call came from (Claude, ChatGPT, etc.), available via MCP `clientInfo`.
+- Planned: move scraping and YouTube search into the ingestion pipeline, so the tool reads from local data.
+- Planned: a separate `check_artist` tool ("is X playing?").
 
 ## Conventions and constraints
 
 - **Adding a festival:** add an entry to `FESTIVALS` in `server.py`. Note that the scrapers are written for `beach-please.ro` HTML (the `/images/lineup/<slug>-<year>.*` image naming and `id="<year>"` anchors). A new festival will likely need its own selectors or a generalized parser.
-- **The tool docstring is part of the prompt.** The `get_lineup` docstring tells the LLM how to answer (point out returning artists, reply in the fan's language, keep names unchanged, don't guess country from language). Treat edits to it as behavior changes, not just docs. Mirror any change in the "Instructions to the LLM" section of `tool.md`.
+- **The tool docstring is part of the prompt.** The `get_lineup` docstring tells the LLM how to answer (point out returning artists, reply in the fan's language, keep names unchanged, don't guess country from language). Treat edits to it as behavior changes, not just docs. Keep the "Instructions to the LLM" list above in sync with the docstring.
 - **Analytics stay anonymous.** `_log` must not record user IDs, IPs, or precise timestamps. It rounds to the hour. Don't add fields that identify a fan.
 - **Fan-supplied parameters:** `fan_country` should only be set when the fan stated it. Never infer it from language.
 - **Don't hit live services in tests.** `_fetch`, `_youtube_moments`, and `_build` make real HTTP and `yt-dlp` calls. Mock them (for example `httpx`, `YoutubeDL`, or the `_build` / `_get` functions) and clear `_cache` between tests.
@@ -103,7 +178,7 @@ Summary only. `tool.md` has the details.
 
 ## Working agreements
 
-- Read `README.md`, `tool.md`, and `server.py` before making changes. The whole app is in one file.
+- Read `README.md`, this file, and `server.py` before making changes. The whole app is in one file.
 - Keep changes small and scoped. Don't add dependencies without a clear need.
 - Don't commit `.env`, secrets, or runtime analytics data.
-- When changing `get_lineup`'s output shape, docstring, or behavior, update `tests/test_server.py` and `tool.md` in the same change.
+- When changing `get_lineup`'s output shape, docstring, or behavior, update `tests/test_server.py` and the `get_lineup` section of this file in the same change.
