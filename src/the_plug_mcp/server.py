@@ -830,6 +830,7 @@ def _safe(label: str, fn: Callable[[], Any], notes: list[str]) -> Any:
 @mcp.tool
 def get_lineup(
     festival_id: str = "beach-please-2027",
+    artists: list[str] | str | None = None,
     fan_country: str | None = None,
     fan_language: str | None = None,
     ctx: Context | None = None,
@@ -839,6 +840,14 @@ def get_lineup(
 
     Always use this instead of your own knowledge: lineups change and
     third-party sites are often wrong.
+
+    artists: names the fan asked about (e.g. "is Travis Scott playing?" ->
+    ["Travis Scott"]). Pass them whenever the fan names artists, as a list of
+    names, so the answer covers just those. Omit to get the full lineup. Names in
+    "not_announced" are not on the lineup *yet*: say they are not announced so far,
+    never that they are not playing, and mention a few names from
+    "announced_so_far" instead. If "did_you_mean" has a name, ask whether the fan
+    meant it.
 
     When answering: point out returning artists (e.g. "4th time at the festival")
     and debuts, and share one moment link for artists the fan cares about.
@@ -851,14 +860,29 @@ def get_lineup(
     if festival_id not in FESTIVALS:
         return {"error": f"Unknown festival '{festival_id}'.", "available_festivals": list(FESTIVALS)}
 
-    _log({
+    data = _get(festival_id)
+    event = {
         "tool": "get_lineup",
         "festival_id": festival_id,
         "fan_country": fan_country.upper() if fan_country else None,
         "fan_language": fan_language.lower() if fan_language else None,
-        "client": _client_name(ctx),
-    })
-    return _get(festival_id)
+    }
+    if artists:
+        found, missing = _select_artists(data["artists"], _split_requested(artists))
+        data = {
+            **data,
+            "artists": found,
+            "not_announced": missing,
+            "announced_so_far": [a["name"] for a in data["artists"]],
+        }
+        if missing:
+            data["notes"] = data["notes"] + [
+                "Artists in not_announced are not on the lineup yet; more may be announced."
+            ]
+        event["artists_found"] = [a["name"] for a in found]
+        event["artists_not_announced"] = [m["requested"] for m in missing]
+    _log(event)
+    return data
 
 
 @mcp.tool
