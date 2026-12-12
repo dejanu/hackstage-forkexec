@@ -13,6 +13,9 @@
 * https://www.instagram.com/beachplease/?hl=en
 * https://www.reddit.com/r/beachplease_/
 * https://www.valiza.ro/
+* https://www.youtube.com/@BEACHPLEASEfestival/search?query=future (for artists)
+* https://beach-please.ro/previous-editions
+* https://beach-please.ro/line-up
 
 ### Distribution
 
