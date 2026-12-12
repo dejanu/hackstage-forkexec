@@ -89,7 +89,7 @@ async def test_lists_the_tools() -> None:
         tools = await client.list_tools()
         prompts = await client.list_prompts()
 
-    assert sorted(tool.name for tool in tools) == ["get_lineup", "plan_trip"]
+    assert sorted(tool.name for tool in tools) == ["convince_parents", "get_lineup", "plan_trip"]
     assert prompts == []
 
 
@@ -907,3 +907,107 @@ async def test_plan_trip_result_has_structured_content_for_the_card(monkeypatch)
 
     assert result.structured_content["trip"]["from_city"] == "Munich"
     assert result.structured_content["getting_there"]["match"] == "city"
+
+
+# ---------- convince_parents ----------
+
+async def _convince(args: dict) -> dict:
+    async with Client(mcp) as client:
+        result = await client.call_tool("convince_parents", args)
+    return result.structured_content
+
+
+def test_parent_kit_is_complete_and_sourced() -> None:
+    kit = server._parent_kit(FESTIVAL_ID)
+    sources = kit["sources"]
+    langs = kit["languages"]
+    for fact in kit["facts"]:
+        assert fact["source"] in sources, fact["id"]
+        assert set(fact["topics"]) <= set(server.WORRIES), fact["id"]
+        for lang in langs:
+            assert fact[lang]["title"] and fact[lang]["line"], (fact["id"], lang)
+    for item in kit["honest_talk"]:
+        assert item["source"] in sources
+        assert all(item[lang]["risk"] and item[lang]["plan"] for lang in langs)
+    for item in kit["promises"] + kit["location_sharing"] + [
+        kit["age_rules"][k] for k in ("under_14", "14", "15_17", "adult")
+    ]:
+        assert all(item[lang] for lang in langs)
+    assert all(s in sources for s in kit["drug_stats"]["sources"] + kit["age_rules"]["sources"])
+    assert all(s["url"].startswith("https://") for s in sources.values())
+
+
+async def test_convince_parents_age_rules() -> None:
+    cases = {13: ("not_allowed", None), 14: ("with_parent", None),
+             16: ("consent_form", "https://beach-please.ro/parental-consent.pdf"), 19: ("adult", None)}
+    for age, (status, form) in cases.items():
+        data = await _convince({"fan_age": age})
+        assert data["age_rules"]["status"] == status, age
+        assert data["age_rules"]["consent_form_url"] == form, age
+
+    unknown = await _convince({})
+    assert unknown["age_rules"]["status"] == "unknown"
+    assert set(unknown["age_rules"]["rules"]) == {"under_14", "14", "15_17", "adult"}
+
+
+async def test_convince_parents_puts_the_parents_worries_first() -> None:
+    data = await _convince({"fan_age": 16, "worries": ["money"]})
+
+    assert data["facts"][0]["id"] == "cashless"
+    assert [f["id"] for f in data["facts"] if f["suggested"]] == ["cashless"]
+    # Without worries, the first few facts are suggested.
+    plain = await _convince({"fan_age": 16})
+    assert sum(f["suggested"] for f in plain["facts"]) == server.MAX_SUGGESTED_FACTS
+
+
+async def test_convince_parents_drug_stats_have_sources_and_caveat() -> None:
+    stats = (await _convince({}))["drug_stats"]
+
+    assert stats["festival"]["2025"] == 36 and stats["festival"]["2026"] == 10
+    assert stats["caveat"]
+    assert stats["sources"][0]["url"].startswith("https://spotmedia.ro/")
+
+
+async def test_convince_parents_languages() -> None:
+    ro = await _convince({"fan_language": "ro", "parent_language": "ro", "fan_age": 16})
+    assert ro["facts_language"] == "ro" and not ro["letter_translation_needed"]
+    assert "Declarația" in ro["age_rules"]["rule"]
+
+    # A parent language without curated text gets English facts and a translation flag.
+    de = await _convince({"fan_language": "en", "parent_language": "DE"})
+    assert de["letter_language"] == "de"
+    assert de["facts_language"] == "en" and de["letter_translation_needed"]
+
+
+async def test_convince_parents_logs_an_age_band_not_the_age(isolated_server) -> None:
+    await _convince({"fan_age": 16, "worries": ["drugs", "made-up"], "fan_language": "ro"})
+
+    event = json.loads(isolated_server.read_text(encoding="utf-8").splitlines()[-1])
+    assert event == {
+        "tool": "convince_parents", "festival_id": FESTIVAL_ID, "fan_language": "ro",
+        "parent_language": "ro", "client": "fastmcp", "age_group": "15_17",
+        "worries": ["drugs"], "hour": event["hour"],
+    }
+
+
+async def test_convince_parents_unknown_festival() -> None:
+    data = await _convince({"festival_id": "nope"})
+    assert "error" in data and FESTIVAL_ID in data["available_festivals"]
+
+
+async def test_convince_parents_shows_the_parent_card() -> None:
+    async with Client(mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+        contents = await client.read_resource(server.PARENT_CARD_URI)
+
+    meta = tools["convince_parents"].meta
+    assert meta["ui"] == {"resourceUri": server.PARENT_CARD_URI}
+    assert meta["openai/outputTemplate"] == server.PARENT_CARD_URI
+    card = contents[0]
+    assert card.mime_type == "text/html;profile=mcp-app"
+    html = card.text
+    for marker in ("ui/initialize", "ui/notifications/tool-result", '"tools/call"',
+                   '"convince_parents"', "ui/message", "ui/open-link"):
+        assert marker in html, marker
+    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|@import|url\(https?:", html)
+    assert "innerHTML" not in html
