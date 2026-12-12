@@ -8,7 +8,7 @@ Guidance for AI coding agents working in this repo.
 
 **Multi-festival vision:** For now, only **Beach, Please! 2027** is onboarded as a hackathon demo, but the goal is to support **any festival** and make onboarding a new festival take only a couple of minutes (config-driven, separate data per festival, same tools across every channel). Keep this in mind when designing new features, data models, or scrapers—avoid hardcoding Beach, Please!-specific assumptions where a festival-agnostic pattern is just as simple.
 
-The whole application lives in `src/the_plug_mcp/server.py`. It exposes three tools:
+The whole application lives in `src/the_plug_mcp/server.py`. It exposes two tools:
 
 - **`get_lineup`**, which at call time:
   1. Scrapes the official lineup page for announced artists (`_announced_artists`).
@@ -17,7 +17,6 @@ The whole application lives in `src/the_plug_mcp/server.py`. It exposes three to
   4. Caches the result in memory for 1 hour (`CACHE_TTL_SECONDS`), serving stale data if a refresh fails (`_get`).
   5. Logs an anonymous analytics event to `data/events.jsonl` (`_log`).
 - **`plan_trip`**, which gathers the facts for a fan's trip (official route from their city, festival buses, where to stay, typical weather, lineup picks) and lets the AI write the plan.
-- **`convince_parents`**, which gives a teenager sourced facts (age rules, safety, official drug statistics, honest risks, promises) to ask their parents, from a curated data file.
 
 Both tools share one in-memory cache (`_cache`, via `_cached`). Read each tool's section below before changing it.
 
@@ -70,8 +69,6 @@ src/the_plug_mcp/
   __init__.py        # re-exports `mcp`
   server.py          # all app logic, tool definition, and main()
   ui/trip_card.html  # interactive trip card shown with plan_trip (MCP Apps)
-  ui/parent_card.html  # message builder shown with convince_parents (MCP Apps)
-  data/<festival>.parents.json  # curated, sourced facts for convince_parents
 tests/
   test_server.py     # fastmcp.Client-based async tests, network and yt-dlp mocked
 data/
@@ -297,64 +294,6 @@ One line per call: `{tool, festival_id, fan_country, fan_language, client, from_
 - Directions start from the city centre the map returns, so the first leg (city bus/metro to the station) is approximate.
 - Without `GOOGLE_MAPS_API_KEY` there's no public transport, and the OpenStreetMap demo servers are rate-limited: fine for a demo, not for production.
 - `where_to_stay` only has what the page renders without JavaScript (the Costinești tab of the hotel list).
-
-## The `convince_parents` tool
-
-### Purpose
-
-Helps a young fan ask their parents to let them go, with real facts instead of "everyone's going". The parent side of the pitch: a teen who brings sources, names the risks and makes promises is more convincing, and the festival looks responsible.
-
-### Signature
-
-```python
-convince_parents(
-    festival_id: str = "beach-please-2027",
-    fan_age: int | None = None,          # only if the fan said it
-    worries: list[str] | None = None,    # drugs, safety, alcohol, health, money, contact, age; others ignored
-    going_with: str | None = None,       # "2 friends from school"
-    parent_language: str | None = None,  # ISO 639-1, if different from the fan's
-    fan_language: str | None = None,
-) -> dict
-```
-
-### Data: a curated file, not scraping
-
-`FESTIVALS[...]["parent_kit"]` names `src/the_plug_mcp/data/<festival>.parents.json`. Every claim in it has a source (`sources`), and `checked` is the date it was verified. It holds, in `en` and `ro` (`languages`):
-
-- `age_rules`: under 14 not allowed; 14 only with a parent who has a ticket; 15–17 alone with the signed Parental Consent Declaration (`consent_form_url`); 18+ ID and ticket. From `/rules` and `/faq`.
-- `drug_stats`: DIICOT's April–October 2026 report: drug detections at Beach, Please! fell from 36 (2025) to 10 (2026), −72.2%; Untold 108 → 81, Electric Castle 65 → 60; all three 209 → 151 (−27.8%). With a `caveat`: cases found by the authorities, not a measure of use.
-- `facts`: one-line arguments with `topics` (the worries they answer) and a `figure` for the card.
-- `honest_talk`: real risks (crowds and busy medics, drugs still turn up, late nights), each with a plan.
-- `location_sharing`: how to share live location with Google Maps, Find My, Life360 and WhatsApp.
-- `promises`: templates with `{app}`, `{time}`, `{friends}` placeholders.
-
-Onboarding a festival means writing this file and adding `parent_kit`, `rules_url` and `app_url` to `FESTIVALS`. Re-check the numbers and rules before each edition, and update `checked`.
-
-### Behavior
-
-- Facts come back in `parent_language` if the file has it, else `fan_language`, else English. If the parent's language isn't in the file, `letter_translation_needed` is true and the AI translates.
-- Facts matching `worries` come first and get `suggested: true`; without worries, the first 5 are suggested.
-- `age_rules.status` is `not_allowed`, `with_parent`, `consent_form`, `adult`, or `unknown` (then all four rules are returned).
-
-### Instructions to the LLM (in the docstring)
-
-- Start with the age rules. Too young: say so kindly, no pitch. 14: invite the parent along. 15–17: the parent signs the consent form; never suggest faking it or hiding the trip.
-- Use only the given facts and numbers; say the drug statistics are cases found, not all use.
-- Lead with the parent's worries, include the honest risks, offer the promises and explain location sharing.
-- With the card shown, keep the answer short: the strongest 2–3 points and a tip for the talk.
-
-### The parent card (`ui/parent_card.html`, `PARENT_CARD_URI`)
-
-Same wiring and protocol as the trip card (see below). The fan fills in their name, the parent's name, friends, check-in time and location app, picks facts, promises and honest risks, and gets a message in the parent's language that updates as they go. Buttons: copy, "make it more convincing" and "write it in my parent's language" (`ui/message`), consent form (`ui/open-link`), plan the trip. Changing the age calls `convince_parents` again (`tools/call`). The message templates (`LETTER`) and labels (`STRINGS`) exist in `en` and `ro`; other languages fall back to English labels. Under 14, the card shows only the rule and a button to ask the AI for alternatives.
-
-### Analytics
-
-One line per call: `{tool, festival_id, fan_language, parent_language, client, age_group, worries, hour}`. `age_group` is a band (`under_14`, `14`, `15_17`, `18_plus`), never the exact age. Organizers see which worries parents have and which languages they speak.
-
-### Known limitations
-
-- The facts are hand-curated: they don't update themselves. DIICOT figures are for 2025–2026.
-- Copying uses the clipboard API, with a select-and-copy fallback; some hosts' sandboxes may block both, so the "copy" button may need a manual copy there.
 
 ## The trip card (MCP Apps UI)
 

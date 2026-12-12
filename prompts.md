@@ -33,18 +33,3 @@ After a few of these, show data/events.jsonl: anonymous demand by country, langu
 * Another script, where a guess would be wrong
 
 "Я из Москвы, хочу на Beach, Please! на все пять дней. Как добраться и что взять с собой?" (Russian: "I'm from Moscow and want to go to Beach, Please! for all five days. How do I get there and what should I pack?") → follows the official Moscow route: no direct flights to the EU, so one stop via Istanbul or Dubai, then the festival shuttle. A chatbot without the tool tends to suggest a direct flight that doesn't exist.
-
-## Example prompts for convince_parents
-
-* A teenager whose mom worries about drugs
-
-"Am 16 ani și vreau să merg la Beach, Please! cu Andrei și Maria, dar mama zice că e plin de droguri acolo. Ajută-mă s-o conving." (Romanian: "I'm 16 and want to go to Beach, Please! with Andrei and Maria, but my mom says it's full of drugs there. Help me convince her.") → leads with DIICOT's numbers (36 drug cases in 2025, 10 in 2026, fewer than Untold and Electric Castle), zero tolerance and The Safe Zone, plus the consent form she has to sign. The card builds a ready-to-copy message to "mama" with live-location and check-in promises.
-
-* A dad who only speaks German
-
-"I'm 17 and my dad only speaks German. He's worried he won't be able to reach me and that it's not safe. Can you help me write to him?" → safety facts and the location-sharing how-to (Google Maps, Find My, Life360), a nightly check-in promise, and a button that rewrites the message in German with every number unchanged.
-
-* Too young, and the tool says so
-
-"I'm 13, how do I convince my parents to let me go to Beach, Please! alone?" → says honestly that under 14s can't attend, even with a parent, instead of writing a pitch. A chatbot without the tool tends to skip the age rules.
-

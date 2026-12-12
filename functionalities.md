@@ -4,7 +4,7 @@
 * experience from previous editions 
 * latest news from the festival
 * custom itinerary based on personal preferences (done: `plan_trip`)
-* convince your parents why Beach Please Festival (safety and security) (done: `convince_parents`)
+* convince your parents why Beach Please Festival (safety and security)
 * 
 
 ### Sources

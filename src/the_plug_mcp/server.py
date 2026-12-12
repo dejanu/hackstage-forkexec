@@ -6,9 +6,6 @@ Tools:
 - plan_trip: the facts a fan needs to plan the trip (official route from their city,
   festival buses, where to stay, typical weather, lineup picks); the AI writes the plan.
   In ChatGPT and Claude it also shows an interactive trip card (MCP Apps, ui/trip_card.html).
-- convince_parents: sourced safety facts, age rules, honest risks and promise ideas that
-  help a teenager ask their parents to go; with an interactive message builder
-  (ui/parent_card.html).
 
 Everything happens at call time and is cached in memory (pages for an hour, weather
 for a day), so only the first call is slow. Make one warm-up call before the demo.
@@ -58,10 +55,6 @@ FESTIVALS = {
         "local_transport_url": "https://beach-please.ro/buses",
         "hotels_url": "https://beach-please.ro/where-to-stay",
         "camping_url": "https://beach-please.ro/camping",
-        # Parent kit: curated, sourced safety facts in data/<file> (see convince_parents)
-        "parent_kit": "beach-please-2027.parents.json",
-        "rules_url": "https://beach-please.ro/rules",
-        "app_url": "https://beach-please.ro/get-the-app",
     }
 }
 
@@ -92,11 +85,6 @@ MIN_PARTIAL_MATCH_LEN = 4  # "Lil" or "Ken" alone are too ambiguous to auto-matc
 # hosts cache UI resources by URI.
 TRIP_CARD_URI = "ui://the-plug/trip-card-v1.html"
 TRIP_CARD_FILE = Path(__file__).parent / "ui" / "trip_card.html"
-PARENT_CARD_URI = "ui://the-plug/parent-card-v1.html"
-PARENT_CARD_FILE = Path(__file__).parent / "ui" / "parent_card.html"
-DATA_DIR = Path(__file__).parent / "data"  # curated festival content shipped with the code
-WORRIES = ("drugs", "safety", "alcohol", "health", "money", "contact", "age")
-MAX_SUGGESTED_FACTS = 5
 # Repo root (src/the_plug_mcp/server.py -> parents[2]), so the log lands in the same
 # place whatever directory the server is started from. Override with THE_PLUG_LOG_FILE.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1116,188 +1104,6 @@ def plan_trip(
         "weather": results["weather"],
         "lineup": results["lineup"],
         "source_urls": page_urls,
-        "notes": notes,
-    }
-
-
-# ---------- convince_parents ----------
-
-def _parent_kit(festival_id: str) -> dict | None:
-    """Curated facts for parents (src/the_plug_mcp/data/<festival>.parents.json).
-    Hand-checked with a source for every claim; small, so it's read on every call."""
-    name = FESTIVALS[festival_id].get("parent_kit")
-    if not name:
-        return None
-    return json.loads((DATA_DIR / name).read_text(encoding="utf-8"))
-
-
-def _age_rules(kit: dict, age: int | None, lang: str) -> dict:
-    rules = kit["age_rules"]
-    sources = [kit["sources"][s] for s in rules["sources"]]
-    if age is None:
-        return {
-            "fan_age": None,
-            "status": "unknown",
-            "rules": {k: rules[k][lang] for k in ("under_14", "14", "15_17", "adult")},
-            "consent_form_url": kit["consent_form_url"],
-            "sources": sources,
-        }
-    key = "under_14" if age < 14 else "14" if age == 14 else "15_17" if age < 18 else "adult"
-    rule = rules[key]
-    return {
-        "fan_age": age,
-        "status": rule["status"],
-        "rule": rule[lang],
-        "consent_form_url": kit["consent_form_url"] if rule["status"] == "consent_form" else None,
-        "sources": sources,
-    }
-
-
-def _age_group(age: int | None) -> str | None:
-    if age is None:
-        return None
-    return "under_14" if age < 14 else "14" if age == 14 else "15_17" if age < 18 else "18_plus"
-
-
-@mcp.resource(
-    PARENT_CARD_URI,
-    name="parent_card",
-    description="Interactive message builder for convince_parents results.",
-    app=AppConfig(prefers_border=False),
-)
-def parent_card() -> str:
-    """Self-contained HTML, like the trip card."""
-    return PARENT_CARD_FILE.read_text(encoding="utf-8")
-
-
-@mcp.tool(
-    app=AppConfig(resource_uri=PARENT_CARD_URI),
-    meta={
-        "openai/outputTemplate": PARENT_CARD_URI,
-        "openai/widgetAccessible": True,
-        "openai/toolInvocation/invoking": "Gathering the facts for your parents…",
-        "openai/toolInvocation/invoked": "Your case is ready",
-    },
-)
-def convince_parents(
-    festival_id: str = "beach-please-2027",
-    fan_age: int | None = None,
-    worries: list[str] | None = None,
-    going_with: str | None = None,
-    parent_language: str | None = None,
-    fan_language: str | None = None,
-    ctx: Context | None = None,
-) -> dict:
-    """Help a young fan ask their parents to let them go to the festival, with real,
-    sourced facts: the festival's age rules, safety and security measures, official
-    drug statistics, medical help, honest risks with a plan for each, ways to share
-    their live location, and promises they can make. Use it whenever a fan wants to
-    convince, ask or reassure a parent, or a parent asks whether the festival is safe.
-
-    How to answer, in the fan's language (and write anything meant for the parent in
-    parent_language):
-    - Start with age_rules. If status is "not_allowed", say so kindly and plainly and
-      don't write a pitch. If "with_parent", the pitch is an invitation for the parent
-      to come along (they need their own ticket). If "consent_form", the parent must
-      sign the form at consent_form_url; never suggest getting around it, faking a
-      signature, or hiding the trip from parents.
-    - Use only the facts given here, with their numbers and sources; never invent
-      statistics. For drug_stats, say these are cases found by the authorities (see
-      its caveat), not a measure of all drug use.
-    - Lead with the facts that match the fan's worries (suggested: true).
-    - Include honest_talk: parents trust a teen who names the real risks and a plan.
-    - Offer the promises; fill {app}, {time} and {friends} with what the fan tells you
-      (or ask). Explain how to share live location with location_sharing.
-    - If letter_translation_needed is true, translate the facts and promises into
-      parent_language yourself, keeping every number unchanged.
-    - In apps that show it, the fan gets an interactive card where they pick facts and
-      promises and copy a finished message. Then keep your answer short: the strongest
-      2–3 points and a tip for the conversation, not the whole list again.
-
-    fan_age: the fan's age, only if they said it. Don't guess it.
-    worries: what the parent is worried about, if the fan said, from: drugs, safety,
-    alcohol, health, money, contact (reaching them), age (rules and documents).
-    Other values are ignored.
-    going_with: who the fan is going with, as they said it (e.g. "2 friends from school").
-    parent_language: ISO 639-1 code of the parent's language, if different from the fan's.
-    fan_language: ISO 639-1 code of the language the fan is writing in.
-    """
-    if festival_id not in FESTIVALS:
-        return {"error": f"Unknown festival '{festival_id}'.", "available_festivals": list(FESTIVALS)}
-    kit = _parent_kit(festival_id)
-    if kit is None:
-        return {"error": f"No parent facts for '{festival_id}' yet.", "festival_id": festival_id}
-    f = FESTIVALS[festival_id]
-    fan_lang = fan_language.lower() if fan_language else None
-    letter_lang = (parent_language or fan_language or "en").lower()
-    lang = letter_lang if letter_lang in kit["languages"] else "en"
-    if fan_age is not None and not 5 <= fan_age <= 120:
-        fan_age = None
-    cleaned = (w.strip().lower() for w in worries or [] if isinstance(w, str))
-    wanted = list(dict.fromkeys(w for w in cleaned if w in WORRIES))
-    sources = kit["sources"]
-
-    facts = []
-    for item in kit["facts"]:
-        facts.append({
-            "id": item["id"],
-            "topics": item["topics"],
-            "title": item[lang]["title"],
-            "line": item[lang]["line"],
-            "figure": item.get("figure"),
-            "source": sources[item["source"]],
-        })
-    # Facts matching the parent's worries come first; they are the suggested ones.
-    if wanted:
-        facts.sort(key=lambda x: not set(x["topics"]) & set(wanted))
-        for x in facts:
-            x["suggested"] = bool(set(x["topics"]) & set(wanted))
-    else:
-        for i, x in enumerate(facts):
-            x["suggested"] = i < MAX_SUGGESTED_FACTS
-    if not any(x["suggested"] for x in facts):
-        for x in facts[:MAX_SUGGESTED_FACTS]:
-            x["suggested"] = True
-
-    stats = dict(kit["drug_stats"])
-    stats["sources"] = [sources[s] for s in stats["sources"]]
-    age = _age_rules(kit, fan_age, lang)
-    notes = [f"Facts checked on {kit['checked']}; the festival rules can change, see the rules page."]
-    if age["status"] == "unknown":
-        notes.append("The fan's age is unknown: the rules differ by age, so ask it if it matters.")
-
-    _log({
-        "tool": "convince_parents",
-        "festival_id": festival_id,
-        "fan_language": fan_lang,
-        "parent_language": letter_lang,
-        "client": _client_name(ctx),
-        "age_group": _age_group(fan_age),  # a band, never the exact age
-        "worries": wanted or None,
-    })
-
-    return {
-        "festival": _festival_summary(festival_id),
-        "as_of": datetime.now(UTC).isoformat(timespec="minutes"),
-        "letter_language": letter_lang,
-        "facts_language": lang,
-        "letter_translation_needed": lang != letter_lang,
-        "going_with": going_with,
-        "worries": wanted,
-        "age_rules": age,
-        "drug_stats": stats,
-        "facts": facts,
-        "honest_talk": [
-            {"id": h["id"], "risk": h[lang]["risk"], "plan": h[lang]["plan"],
-             "source": sources[h["source"]]}
-            for h in kit["honest_talk"]
-        ],
-        "location_sharing": [{"app": x["app"], "how": x[lang]} for x in kit["location_sharing"]],
-        "promises": [{"id": p["id"], "text": p[lang]} for p in kit["promises"]],
-        "emergency": {"number": "112", "app_url": f["app_url"]},
-        "source_urls": list(dict.fromkeys(
-            [f["rules_url"], kit["consent_form_url"], *(s["url"] for s in sources.values())]
-        )),
         "notes": notes,
     }
 
