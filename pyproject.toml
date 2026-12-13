@@ -3,6 +3,8 @@ name = "the-plug-mcp"
 version = "0.1.0"
 description = "MCP server for The Plug — one festival agent, everywhere fans are."
 readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "beautifulsoup4>=4.15.0",
